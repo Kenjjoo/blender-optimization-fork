@@ -1,4 +1,4 @@
-# Blender optimization fork
+# Blender Flow
 
 Performance fork of Blender 5.3. Read `fork/README.md` first: goals, hard requirements,
 branch layout and the LFS rule.
