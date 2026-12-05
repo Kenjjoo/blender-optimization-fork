@@ -43,6 +43,8 @@ merges from the official release branch stay conflict-free.
    - [02](plans/02_optimization_candidates.md): viewport and render candidates.
    - [03](plans/03_playback_survey.md): why playback does not hold a stable frame rate, and what to measure.
    - [04](plans/04_general_survey.md): undo, UI redraw, edit mode, overrides, textures.
+   - [05](plans/05_playback_work_log.md): work log: every change, how it was tested, the numbers.
+   - [06](plans/06_addon_costs.md): playback cost of each installed add-on.
 2. Profile the heaviest scenes to choose the first change.
 3. One small, separate patch at a time on `perf`, each with its own toggle and a before/after measurement.
 4. Add-on compatibility test: run typical add-on actions in official Blender and in the fork, compare results.

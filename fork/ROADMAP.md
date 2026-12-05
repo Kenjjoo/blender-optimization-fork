@@ -22,14 +22,9 @@ Details and numbers for everything done are in
 | Drivers | Bookkeeping limited to the drivers that need it |
 | Playback | Autosave waits for playback to stop |
 | Tooling | Off switch per change, frame timing log, critical-path report, identity tests |
+| Measurement | Playback cost of every installed add-on ([plans/06_addon_costs.md](plans/06_addon_costs.md)) |
 
 Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identical to stock.
-
-## In progress
-
-| Item | State |
-|---|---|
-| Cost of each installed add-on during playback | Measuring |
 
 ## Queued
 

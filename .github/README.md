@@ -54,6 +54,7 @@ More
 | [fork/README.md](../fork/README.md) | Goals, rules, list of options, how to roll back |
 | [fork/plans/05_playback_work_log.md](../fork/plans/05_playback_work_log.md) | Every change: what, why, how it was tested, the numbers |
 | [fork/TEST_SYSTEM.md](../fork/TEST_SYSTEM.md) | Hardware, driver and how measurements are taken |
+| [fork/plans/06_addon_costs.md](../fork/plans/06_addon_costs.md) | Playback cost of each installed add-on |
 | [fork/SETUP_GUIDE.md](../fork/SETUP_GUIDE.md) | Building on Windows |
 | [fork/plans/](../fork/plans/) | Surveys of what else could be improved |
 
