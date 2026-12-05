@@ -18,6 +18,18 @@ info_path = args[2]
 NO_HANDLERS = len(args) > 3 and args[3] == "nohandlers"
 # "without=<text>" removes only the frame handlers whose module name contains <text>.
 WITHOUT = args[3][len("without="):] if len(args) > 3 and args[3].startswith("without=") else ""
+# "disable=<module>" disables one add-on for this run only. Preferences are not saved.
+DISABLE = args[3][len("disable="):] if len(args) > 3 and args[3].startswith("disable=") else ""
+if DISABLE:
+    import addon_utils
+    bpy.context.preferences.use_preferences_save = False
+    try:
+        addon_utils.disable(DISABLE, default_set=False)
+        disable_result = "disabled"
+    except Exception as ex:
+        disable_result = "disable failed: %r" % (ex,)
+else:
+    disable_result = "nothing disabled"
 
 
 def override():
@@ -39,6 +51,7 @@ def start():
         bpy.app.handlers.frame_change_pre.clear()
         bpy.app.handlers.frame_change_post.clear()
     window = bpy.context.window_manager.windows[0]
+    lines_extra = [disable_result]
     lines = ["windows=%d sync_mode=%s fps=%d" % (
         len(bpy.context.window_manager.windows), scene.sync_mode, scene.render.fps)]
     for area in window.screen.areas:
@@ -48,7 +61,7 @@ def start():
             line += " shading=%s overlays=%s" % (space.shading.type, space.overlay.show_overlays)
         lines.append(line)
     with open(info_path, "w") as f:
-        f.write("\n".join(lines) + "\n")
+        f.write("\n".join(lines_extra + lines) + "\n")
     with override():
         bpy.ops.screen.animation_play()
     return None

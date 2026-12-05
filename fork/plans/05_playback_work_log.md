@@ -397,7 +397,7 @@ with three 3D viewports, 30 s, "Play Every Frame", target 24 fps):
   evaluated on one thread), then the body mesh 5.5 ms.
 - Per frame the scene evaluates 21,500 of its 56,700 operations.
 - **Add-on frame handlers cost about 11 ms per frame in the viewport.** Five are registered
-  (Auto-Rig Pro twice, Photographer, FLIPout, KNJ Studio body physics). Every frame the
+  (Auto-Rig Pro twice, Photographer, and two personal add-ons). Every frame the
   camera object, the camera data and the Scene are marked as changed, which matches
   Photographer's `update_render_camera`. That forces a second evaluation pass, a re-copy of
   the Scene, and a redraw of every editor: the Outliner alone takes 7.4 ms per frame to
@@ -428,8 +428,8 @@ memory for a run. Same scene and setup as entry 13, fork with all options on, 15
 | Photographer | 16.8 ms | 11.4 ms | 24.0 fps |
 | Auto-Rig Pro | 19.2 ms | 22.1 ms | 23.3 fps |
 | ARP rig tools | 19.4 ms | 22.5 ms | 23.0 fps |
-| FLIPout | 19.7 ms | 22.6 ms | 22.9 fps |
-| KNJ Studio | 19.6 ms | 23.1 ms | 22.6 fps |
+| Personal add-on (frame handler A) | 19.7 ms | 22.6 ms | 22.9 fps |
+| Personal add-on (frame handler B) | 19.6 ms | 23.1 ms | 22.6 fps |
 
 Photographer's `update_render_camera` handler alone accounts for about 14 ms per frame in this
 scene: it marks the camera and the Scene as changed on every frame, which forces a second
