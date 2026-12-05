@@ -1729,11 +1729,18 @@ void BKE_libblock_copy_in_lib(Main *bmain,
    * at once in id_copy_libmanagement_cb() at the end. */
   const int copy_data_flag = orig_flag | LIB_ID_CREATE_NO_USER_REFCOUNT;
 
-  if (id->properties) {
-    new_id->properties = IDP_CopyProperty_ex(id->properties, copy_data_flag);
+  if (orig_flag & LIB_ID_COPY_FORK_SHARE_IDPROPS) {
+    /* Fork: borrow the properties of the source, see the flag. */
+    new_id->properties = id->properties;
+    new_id->system_properties = id->system_properties;
   }
-  if (id->system_properties) {
-    new_id->system_properties = IDP_CopyProperty_ex(id->system_properties, copy_data_flag);
+  else {
+    if (id->properties) {
+      new_id->properties = IDP_CopyProperty_ex(id->properties, copy_data_flag);
+    }
+    if (id->system_properties) {
+      new_id->system_properties = IDP_CopyProperty_ex(id->system_properties, copy_data_flag);
+    }
   }
 
   /* This is never duplicated, only one existing ID should have a given weak ref to library/ID. */

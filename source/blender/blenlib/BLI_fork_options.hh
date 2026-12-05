@@ -36,6 +36,8 @@ enum class Option {
   CorrectiveSmoothThreaded = 4,
   /** Shape key mixing uses one parallel loop over vertices instead of one per active key. */
   ShapeKeysSingleParallelLoop = 5,
+  /** Temporary evaluated mesh copies share the custom properties of their source. */
+  EvalMeshShareIdProps = 6,
 };
 
 /**

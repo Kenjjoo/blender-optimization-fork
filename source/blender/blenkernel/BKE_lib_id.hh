@@ -308,6 +308,14 @@ enum {
   /* Copy asset metadata. */
   LIB_ID_COPY_ASSET_METADATA = 1 << 30,
 
+  /**
+   * Fork (option `eval_mesh_share_idprops`): do not duplicate the custom properties of the ID,
+   * make the copy point at the properties of the source instead. Only valid when the caller
+   * guarantees that the source outlives every read of the properties of the copy, and marks the
+   * copy so that it never frees them (see #MeshRuntime::fork_idprops_borrowed).
+   */
+  LIB_ID_COPY_FORK_SHARE_IDPROPS = 1 << 25,
+
   /* *** Helper 'defines' gathering most common flag sets. *** */
   /**
    * Shape-keys are not real ID's, more like local data to geometry IDs. Same for bScreens being

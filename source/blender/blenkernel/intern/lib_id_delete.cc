@@ -13,6 +13,9 @@
 /* all types are needed here, in order to do memory operations */
 #include "DNA_ID.h"
 #include "DNA_key_types.h"
+#include "DNA_mesh_types.h"
+
+#include "BKE_mesh_types.hh"
 
 #include "BLI_utildefines.hh"
 
@@ -50,6 +53,15 @@ using namespace bke::id;
 
 void BKE_libblock_free_data(ID *id, const bool do_id_user)
 {
+  if (GS(id->name) == ID_ME) {
+    /* Fork: properties borrowed from another mesh are not owned by this one, see
+     * #MeshRuntime::fork_idprops_borrowed. */
+    const Mesh *mesh = reinterpret_cast<const Mesh *>(id);
+    if (mesh->runtime && mesh->runtime->fork_idprops_borrowed) {
+      id->properties = nullptr;
+      id->system_properties = nullptr;
+    }
+  }
   if (id->properties) {
     IDP_FreeProperty_ex(id->properties, do_id_user);
     id->properties = nullptr;

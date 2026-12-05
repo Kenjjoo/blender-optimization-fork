@@ -14,6 +14,7 @@
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
 
+#include "BLI_fork_options.hh"
 #include "BLI_array_utils.hh"
 #include "BLI_linklist.hh"
 #include "BLI_math_geom_c.hh"
@@ -271,6 +272,9 @@ static void mesh_eval_assign_key(GeometrySet &geometry, Key *key)
   }
 }
 
+/** Fork: true while #mesh_data_update runs on this thread, see #mesh_calc_modifiers. */
+static thread_local bool fork_in_depsgraph_mesh_update = false;
+
 static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
                                        const Scene &scene,
                                        Object &ob,
@@ -283,6 +287,14 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
    * it's removed. */
   GeometryComponentPtr mesh_deform;
   const Mesh &mesh_input = *id_cast<const Mesh *>(ob.data);
+  /* Fork: see the use below. Only during dependency graph evaluation, where the input mesh is
+   * the one the dependency graph owns for this object. */
+  const bool fork_share_idprops_with_input = fork_in_depsgraph_mesh_update &&
+                                             (mesh_input.id.tag & ID_TAG_COPIED_ON_EVAL) &&
+                                             (mesh_input.id.properties ||
+                                              mesh_input.id.system_properties) &&
+                                             fork::option_enabled(
+                                                 fork::Option::EvalMeshShareIdProps);
 
   GeometrySet geometry_set = GeometrySet::from_mesh(const_cast<Mesh *>(&mesh_input),
                                                     GeometryOwnershipType::ReadOnly);
@@ -345,6 +357,22 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
 
       if (mti->type == ModifierTypeType::OnlyDeform && !sculpt_dyntopo) {
         ScopedModifierTimer modifier_timer{*md};
+        if (fork_share_idprops_with_input && geometry_set.get_mesh() == &mesh_input) {
+          /* Fork: the first modifier that changes the mesh makes a copy of the input mesh. The
+           * stock code duplicates all custom properties of the input for it, on every
+           * evaluation. Importers store thousands of them on meshes (for example morph and file
+           * lists), so this copy and its later release can cost more than the modifiers. Let
+           * the copy point at the properties of the input instead. This is safe here because
+           * the input is the mesh the dependency graph owns for this object, which stays alive
+           * for as long as the evaluated result exists. */
+          Mesh *mesh_copy = reinterpret_cast<Mesh *>(
+              BKE_id_copy_ex(nullptr,
+                             &mesh_input.id,
+                             nullptr,
+                             LIB_ID_COPY_LOCALIZE | LIB_ID_COPY_FORK_SHARE_IDPROPS));
+          mesh_copy->runtime->fork_idprops_borrowed = true;
+          geometry_set.replace_mesh(mesh_copy, GeometryOwnershipType::Owned);
+        }
         if (Mesh *mesh = geometry_set.get_mesh_for_write()) {
           if (mti->required_data_mask) {
             CustomData_MeshMasks mask{};
@@ -1058,7 +1086,9 @@ void mesh_data_update(Depsgraph &depsgraph,
     editbmesh_build_data(depsgraph, scene, ob, cddata_masks);
   }
   else {
+    fork_in_depsgraph_mesh_update = true;
     mesh_build_data(depsgraph, scene, ob, cddata_masks, need_mapping);
+    fork_in_depsgraph_mesh_update = false;
   }
 }
 

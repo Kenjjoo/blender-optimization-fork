@@ -222,6 +222,13 @@ struct MeshRuntime {
 
   /** Set by modifier stack if only deformed from original. */
   bool deformed_only = false;
+
+  /**
+   * Fork (option `eval_mesh_share_idprops`): the custom properties of this mesh
+   * (`id.properties` and `id.system_properties`) belong to the mesh it was copied from and must
+   * not be freed with this mesh.
+   */
+  bool fork_idprops_borrowed = false;
   /**
    * Copied from edit-mesh (hint, draw with edit-mesh data when true).
    *

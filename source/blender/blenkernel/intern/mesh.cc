@@ -257,6 +257,12 @@ static void mesh_free_data(ID *id)
 {
   Mesh *mesh = reinterpret_cast<Mesh *>(id);
 
+  if (mesh->runtime->fork_idprops_borrowed) {
+    /* Fork: the properties belong to the mesh this one was copied from, do not free them. */
+    id->properties = nullptr;
+    id->system_properties = nullptr;
+  }
+
   CustomData_free(&mesh->vert_data);
   CustomData_free(&mesh->edge_data);
   CustomData_free(&mesh->fdata_legacy);

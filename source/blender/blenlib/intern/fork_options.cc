@@ -22,6 +22,7 @@ static const char *option_names[] = {
     "nodes_animation_not_time_dependent",
     "corrective_smooth_threaded",
     "shape_keys_single_parallel_loop",
+    "eval_mesh_share_idprops",
 };
 
 const char *option_name(const Option option)
