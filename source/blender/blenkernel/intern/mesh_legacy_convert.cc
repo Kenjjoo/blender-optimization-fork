@@ -1250,6 +1250,77 @@ void BKE_mesh_tessface_ensure(Mesh *mesh)
   }
 }
 
+void BKE_mesh_tessface_fork_origspace_update(Mesh *mesh)
+{
+  OrigSpaceFace *face_values = static_cast<OrigSpaceFace *>(
+      CustomData_get_layer_for_write(&mesh->fdata_legacy, CD_ORIGSPACE, mesh->totface_legacy));
+  const OrigSpaceLoop *corner_values = static_cast<const OrigSpaceLoop *>(
+      CustomData_get_layer(&mesh->corner_data, CD_ORIGSPACE_MLOOP));
+  const int *face_to_poly = static_cast<const int *>(
+      CustomData_get_layer(&mesh->fdata_legacy, CD_ORIGINDEX));
+  if (face_values == nullptr || corner_values == nullptr || face_to_poly == nullptr) {
+    return;
+  }
+  const OffsetIndices faces = mesh->faces();
+  const Span<int> corner_verts = mesh->corner_verts();
+
+  threading::parallel_for(IndexRange(mesh->totface_legacy), 4096, [&](const IndexRange range) {
+    for (const int i : range) {
+      const IndexRange face = faces[face_to_poly[i]];
+      const OrigSpaceLoop *src = corner_values + face.start();
+      OrigSpaceFace &dst = face_values[i];
+      if (face.size() == 3) {
+        /* #mesh_loops_to_tessdata: three corners in order, the fourth value is left alone. */
+        for (int j = 0; j < 3; j++) {
+          copy_v2_v2(dst.uv[j], src[j].uv);
+        }
+        continue;
+      }
+      BLI_assert(face.size() == 4);
+      /* The same decisions as #BKE_mesh_mface_index_validate, which rotates the corner data of
+       * a quad when a vertex index of zero would land in the third or fourth place. */
+      uint v1 = uint(corner_verts[face.start()]);
+      uint v2 = uint(corner_verts[face.start() + 1]);
+      uint v3 = uint(corner_verts[face.start() + 2]);
+      uint v4 = uint(corner_verts[face.start() + 3]);
+      int nr = 4;
+      if ((v3 || nr == 4) && v3 == v4) {
+        v4 = 0;
+        nr--;
+      }
+      if ((v2 || v4) && v2 == v3) {
+        v3 = v4;
+        v4 = 0;
+        nr--;
+      }
+      if (v1 == v2) {
+        v2 = v3;
+        v3 = v4;
+        v4 = 0;
+        nr--;
+      }
+      const int *order = nullptr;
+      if (nr == 3) {
+        static const int order_tri[4] = {1, 2, 0, 3};
+        if (!(v1 == v2 || v2 == v3 || v3 == v1) && v3 == 0) {
+          order = order_tri;
+        }
+      }
+      else if (nr == 4) {
+        static const int order_quad[4] = {2, 3, 0, 1};
+        if (!(v1 == v2 || v2 == v3 || v3 == v4 || v4 == v1 || v1 == v3 || v2 == v4) &&
+            (v3 == 0 || v4 == 0))
+        {
+          order = order_quad;
+        }
+      }
+      for (int j = 0; j < 4; j++) {
+        copy_v2_v2(dst.uv[j], src[order ? order[j] : j].uv);
+      }
+    }
+  });
+}
+
 /** \} */
 
 /* -------------------------------------------------------------------- */

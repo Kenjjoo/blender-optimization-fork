@@ -203,9 +203,13 @@ static void add_orco_mesh(
  * When a later modifier asks for undeformed coordinates (particle systems always do), every
  * constructive modifier is evaluated a second time on an undeformed copy of the mesh, only to
  * get the positions of that copy. For a Subdivision Surface modifier those positions depend on
- * the topology, the undeformed positions, the creases and the modifier settings, none of which
- * change while a character is posed or animated. So the positions are kept on the object and
- * reused for as long as all of those inputs are the very same arrays and settings.
+ * the topology, the undeformed positions, the creases, the UV maps and the modifier settings,
+ * none of which change while a character is posed or animated. So the positions are kept on the
+ * object and reused for as long as all of those inputs are the very same arrays and settings.
+ *
+ * UV maps are part of it because the subdivision structure is built from them as well: after UV
+ * values are edited the structure is built again, and the positions it then gives can differ
+ * from the earlier ones in the last digit.
  *
  * Only Subdivision Surface is handled. Any other constructive modifier on the undeformed copy
  * makes the stack use the stock code. */
@@ -244,6 +248,8 @@ struct Key {
   /* Edge vertices, corner vertices, corner edges, face offsets, vertex creases, edge creases,
    * undeformed positions. Creases may be absent (null info). */
   KeyArray arrays[7];
+  /** One entry per UV map, in the order of the mesh. */
+  Vector<KeyArray> uv_maps;
   int verts_num = 0;
   int edges_num = 0;
   int faces_num = 0;
@@ -263,6 +269,9 @@ struct Cache {
         array.info->add_weak_user();
       }
     }
+    for (const KeyArray &array : key.uv_maps) {
+      array.info->add_weak_user();
+    }
   }
 
   ~Cache()
@@ -271,6 +280,9 @@ struct Cache {
       if (array.info) {
         array.info->remove_weak_user_and_delete_if_last();
       }
+    }
+    for (const KeyArray &array : key.uv_maps) {
+      array.info->remove_weak_user_and_delete_if_last();
     }
   }
 };
@@ -315,6 +327,13 @@ static std::optional<Key> key_for_object(const Object &ob, const Mesh &mesh_inpu
     return std::nullopt;
   }
   key.arrays[3] = {face_offsets_info, face_offsets_info->version()};
+  for (const StringRefNull name : mesh_input.uv_map_names()) {
+    KeyArray uv_map;
+    if (!key_array_from_attribute(mesh_input, name, true, uv_map)) {
+      return std::nullopt;
+    }
+    key.uv_maps.append(uv_map);
+  }
   key.verts_num = mesh_input.verts_num;
   key.edges_num = mesh_input.edges_num;
   key.faces_num = mesh_input.faces_num;

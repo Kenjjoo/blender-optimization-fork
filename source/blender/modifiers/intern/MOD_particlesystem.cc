@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "BLI_fork_options.hh"
+#include "BLI_implicit_sharing.hh"
 #include "BLI_utildefines.hh"
 
 #include "BLT_translation.hh"
@@ -17,6 +18,7 @@
 #include "DNA_mesh_types.h"
 #include "DNA_screen_types.h"
 
+#include "BKE_attribute_storage.hh"
 #include "BKE_editmesh.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_mesh.hh"
@@ -146,6 +148,186 @@ static bool fork_tessfaces_from_previous_system(const ModifierData &md,
   return true;
 }
 
+/**
+ * Fork (option `particle_keep_tessfaces`).
+ *
+ * On every update a particle system modifier frees its copies of the emitter mesh, makes new
+ * ones and converts them to the legacy face format again. During playback the structure of the
+ * emitter does not change, only its positions do, so the conversion gives the same face data
+ * every time. With this option the face data of the previous copy is moved into the new copy
+ * instead, when everything the conversion reads is unchanged.
+ *
+ * "Unchanged" is decided without comparing values: mesh arrays are reference counted, and the
+ * previous copy still holds a reference to each array it was converted from. An array of the new
+ * copy that is the very same array (same address, same reference counter) can not have been
+ * written to in between, because writing to an array with more than one user makes a new one.
+ *
+ * Two inputs may differ:
+ * - Positions, when no face has more than four corners. Only such faces are triangulated, which
+ *   depends on positions; triangles and quads are converted as they are.
+ * - The original-space corner layer. Its face layer is written again from the new values.
+ */
+static bool fork_same_shared_array(const void *a,
+                                   const ImplicitSharingInfo *sharing_a,
+                                   const void *b,
+                                   const ImplicitSharingInfo *sharing_b)
+{
+  return a == b && sharing_a == sharing_b && (a == nullptr || sharing_a != nullptr);
+}
+
+static bool fork_same_string(const char *a, const char *b)
+{
+  if (a == nullptr || b == nullptr) {
+    return a == b;
+  }
+  return STREQ(a, b);
+}
+
+/**
+ * True when everything #BKE_mesh_tessface_calc reads is unchanged between the two copies, apart
+ * from the two inputs reported separately.
+ */
+static bool fork_tessface_inputs_unchanged(const Mesh &a,
+                                           const Mesh &b,
+                                           bool &r_positions_unchanged,
+                                           bool &r_origspace_unchanged)
+{
+  r_positions_unchanged = true;
+  r_origspace_unchanged = true;
+  if (a.verts_num != b.verts_num || a.faces_num != b.faces_num || a.corners_num != b.corners_num) {
+    return false;
+  }
+  if (!fork_same_shared_array(a.face_offset_indices,
+                              a.runtime->face_offsets_sharing_info,
+                              b.face_offset_indices,
+                              b.runtime->face_offsets_sharing_info))
+  {
+    return false;
+  }
+  if (a.active_uv_map_name() != b.active_uv_map_name() ||
+      a.default_uv_map_name() != b.default_uv_map_name() ||
+      !fork_same_string(a.active_color_attribute, b.active_color_attribute) ||
+      !fork_same_string(a.default_color_attribute, b.default_color_attribute))
+  {
+    return false;
+  }
+
+  const bke::AttributeStorage &storage_a = a.attribute_storage.wrap();
+  const bke::AttributeStorage &storage_b = b.attribute_storage.wrap();
+  if (storage_a.count() != storage_b.count()) {
+    return false;
+  }
+  for (int i = 0; i < storage_a.count(); i++) {
+    const bke::Attribute &attr_a = storage_a.at_index(i);
+    const bke::Attribute &attr_b = storage_b.at_index(i);
+    if (attr_a.name() != attr_b.name() || attr_a.domain() != attr_b.domain() ||
+        attr_a.data_type() != attr_b.data_type() ||
+        attr_a.data().index() != attr_b.data().index())
+    {
+      return false;
+    }
+    bool same;
+    if (const auto *array_a = std::get_if<bke::Attribute::ArrayData>(&attr_a.data())) {
+      const auto &array_b = std::get<bke::Attribute::ArrayData>(attr_b.data());
+      same = array_a->size == array_b.size &&
+             fork_same_shared_array(array_a->data,
+                                    array_a->sharing_info.get(),
+                                    array_b.data,
+                                    array_b.sharing_info.get());
+    }
+    else {
+      const auto &single_a = std::get<bke::Attribute::SingleData>(attr_a.data());
+      const auto &single_b = std::get<bke::Attribute::SingleData>(attr_b.data());
+      same = fork_same_shared_array(
+          single_a.value, single_a.sharing_info.get(), single_b.value, single_b.sharing_info.get());
+    }
+    if (same) {
+      continue;
+    }
+    if (attr_a.domain() == bke::AttrDomain::Point && attr_a.name() == "position") {
+      r_positions_unchanged = false;
+      continue;
+    }
+    return false;
+  }
+
+  const CustomData &corners_a = a.corner_data;
+  const CustomData &corners_b = b.corner_data;
+  if (corners_a.totlayer != corners_b.totlayer) {
+    return false;
+  }
+  for (int i = 0; i < corners_a.totlayer; i++) {
+    const CustomDataLayer &layer_a = corners_a.layers[i];
+    const CustomDataLayer &layer_b = corners_b.layers[i];
+    if (layer_a.type != layer_b.type || layer_a.flag != layer_b.flag ||
+        layer_a.active != layer_b.active || layer_a.active_rnd != layer_b.active_rnd ||
+        !STREQ(layer_a.name, layer_b.name))
+    {
+      return false;
+    }
+    if (fork_same_shared_array(
+            layer_a.data, layer_a.sharing_info, layer_b.data, layer_b.sharing_info))
+    {
+      continue;
+    }
+    if (layer_a.type == CD_ORIGSPACE_MLOOP && layer_a.data != nullptr && layer_b.data != nullptr)
+    {
+      r_origspace_unchanged = false;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+static bool fork_has_face_with_more_than_four_corners(const Mesh &mesh)
+{
+  const Span<int> offsets = mesh.face_offsets();
+  for (int i = 0; i + 1 < offsets.size(); i++) {
+    if (offsets[i + 1] - offsets[i] > 4) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Move the legacy face data of the previous emitter copy into the new one, when it is what
+ * #BKE_mesh_tessface_ensure would compute for the new copy. Returns false when it is not, the
+ * caller then converts as usual.
+ */
+static bool fork_tessfaces_from_previous_update(Mesh *mesh_previous, Mesh &mesh_new)
+{
+  if (mesh_previous == nullptr || mesh_previous->totface_legacy == 0) {
+    return false;
+  }
+  /* The condition under which #BKE_mesh_tessface_ensure converts. A copy of a mesh with faces
+   * never brings legacy face data along, so what the previous copy has was converted here. */
+  if (mesh_new.faces_num == 0 || mesh_new.totface_legacy != 0) {
+    return false;
+  }
+  bool positions_unchanged, origspace_unchanged;
+  if (!fork_tessface_inputs_unchanged(
+          *mesh_previous, mesh_new, positions_unchanged, origspace_unchanged))
+  {
+    return false;
+  }
+  if ((!positions_unchanged || !origspace_unchanged) &&
+      fork_has_face_with_more_than_four_corners(mesh_new))
+  {
+    return false;
+  }
+  CustomData_free(&mesh_new.fdata_legacy);
+  mesh_new.fdata_legacy = mesh_previous->fdata_legacy;
+  mesh_new.totface_legacy = mesh_previous->totface_legacy;
+  CustomData_reset(&mesh_previous->fdata_legacy);
+  mesh_previous->totface_legacy = 0;
+  if (!origspace_unchanged) {
+    BKE_mesh_tessface_fork_origspace_update(&mesh_new);
+  }
+  return true;
+}
+
 /* saves the current emitter state for a particle system and calculates particles */
 static void deform_verts(ModifierData *md,
                          const ModifierEvalContext *ctx,
@@ -166,9 +348,20 @@ static void deform_verts(ModifierData *md,
     return;
   }
 
+  /* Fork: with `particle_keep_tessfaces` the old copies live until the new ones are made. */
+  const bool fork_keep_tessfaces = fork::option_enabled(fork::Option::ParticleKeepTessfaces);
+  Mesh *fork_previous_final = nullptr;
+  Mesh *fork_previous_original = nullptr;
+
   /* Clear old evaluated mesh. */
   bool had_mesh_final = (psmd->mesh_final != nullptr);
-  if (psmd->mesh_final) {
+  if (psmd->mesh_final && fork_keep_tessfaces) {
+    fork_previous_final = psmd->mesh_final;
+    fork_previous_original = psmd->mesh_original;
+    psmd->mesh_final = nullptr;
+    psmd->mesh_original = nullptr;
+  }
+  else if (psmd->mesh_final) {
     BKE_id_free(nullptr, psmd->mesh_final);
     psmd->mesh_final = nullptr;
     if (psmd->mesh_original) {
@@ -201,7 +394,16 @@ static void deform_verts(ModifierData *md,
   psmd->mesh_final->vert_positions_for_write().copy_from(positions);
   psmd->mesh_final->tag_positions_changed();
 
-  if (fork::option_enabled(fork::Option::ParticleShareTessfaces)) {
+  if (fork_keep_tessfaces &&
+      fork_tessfaces_from_previous_update(fork_previous_final, *psmd->mesh_final))
+  {
+    if (fork::option_enabled(fork::Option::ParticleShareTessfaces)) {
+      psmd->mesh_final->runtime->fork_particle_source_token =
+          bke::fork_mesh_modifier_stack_token();
+      psmd->mesh_final->runtime->fork_particle_source_mesh = mesh;
+    }
+  }
+  else if (fork::option_enabled(fork::Option::ParticleShareTessfaces)) {
     if (!fork_tessfaces_from_previous_system(*md, *mesh, positions, *psmd->mesh_final)) {
       BKE_mesh_tessface_ensure(psmd->mesh_final);
     }
@@ -239,7 +441,18 @@ static void deform_verts(ModifierData *md,
       psmd->mesh_original = BKE_mesh_copy_for_eval(*mesh_original);
     }
 
-    BKE_mesh_tessface_ensure(psmd->mesh_original);
+    if (!(fork_keep_tessfaces &&
+          fork_tessfaces_from_previous_update(fork_previous_original, *psmd->mesh_original)))
+    {
+      BKE_mesh_tessface_ensure(psmd->mesh_original);
+    }
+  }
+
+  if (fork_previous_final) {
+    BKE_id_free(nullptr, fork_previous_final);
+  }
+  if (fork_previous_original) {
+    BKE_id_free(nullptr, fork_previous_original);
   }
 
   /* Report change in mesh structure.

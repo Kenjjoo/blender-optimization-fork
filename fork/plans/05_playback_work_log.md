@@ -789,3 +789,86 @@ render (F12) as opposed to the rendered viewport.
 
 A related report, #165660 (textures of excluded collections loaded through Light Linking), is
 still open upstream, although the commit above addresses what it describes.
+
+## Entry 20: particle hair, fourth change: face data kept between updates (`particle_keep_tessfaces`)
+
+### The change
+
+On every update a particle system modifier frees its two copies of the emitter mesh (the
+deformed one and the original one), makes new copies and converts both to the old face format
+again. During playback the structure of the emitter does not change, so the conversion gives
+the same face data every time.
+
+With this option the modifier keeps the previous copies until the new ones exist, and moves
+the converted face data from the old copy into the new one when everything the conversion
+reads is unchanged. Otherwise the stock conversion runs.
+
+"Unchanged" is decided without comparing values. Mesh arrays are reference counted, and the
+previous copy still holds a reference to every array it was converted from. An array in the
+new copy that is the very same array can not have been written to in between, because writing
+to an array that has more than one user creates a new array.
+
+Two inputs are allowed to differ:
+
+- **Positions**, when no face has more than four corners. Only faces with five or more
+  corners are triangulated, which depends on positions. Triangles and quads are converted as
+  they are.
+- **The original-space layer** (written by Subdivision, different on every update). Its face
+  version is written again from the new values, in parallel
+  (`BKE_mesh_tessface_fork_origspace_update`).
+
+Anything else that differs (UV values, UV maps, colours, material indices, smooth flags, the
+face structure) makes the stock conversion run. After a Subdivision modifier the option only
+takes effect together with `subdiv_reuse_structure`, because without it Subdivision makes new
+arrays on every update.
+
+Code: `modifiers/intern/MOD_particlesystem.cc`, one function in
+`blenkernel/intern/mesh_legacy_convert.cc`.
+
+### Results ("Ashe", one pose update, three runs each)
+
+| | Option off | Option on |
+|---|---|---|
+| Particle modifiers, body (2 systems, 15,267 vertices) | 5.7 to 6.2 ms | 3.8 to 4.0 ms |
+| Particle modifiers, hair cap (25 systems, 5,629 vertices) | 10.2 to 10.7 ms | 10.0 to 10.1 ms |
+| Whole update | 29.0 to 29.8 ms | 27.0 to 27.9 ms |
+
+About 1.7 ms per update, 6%. This is less than the 5 ms estimated beforehand from the
+breakdown in entry 17: that breakdown was made before `particle_share_tessfaces` and
+`subdiv_reuse_structure`, which had already removed part of this cost, and the 25 cap systems
+sit on a small mesh where the conversion was cheap to begin with.
+
+Values identical to stock on "Ashe". Viewport playback was not measured again.
+
+### Test
+
+`fork/tests/test_particle_keep_tessfaces.py`: four hair systems on an emitter of triangles
+and quads built as a fan around vertex 0, with faces that start at different corners (the
+conversion rotates the corners of a face when vertex 0 would land in its third or fourth
+place). 25 kinds of change, each followed by several frames: Subdivision added, level
+changed, UV values, material indices, smooth flags and colours edited, a UV map added, made
+active and removed, a face-changing modifier, faces with many corners in front of the
+systems, a system hidden and shown, modifiers moved, base mesh edited, shape key, Subdivision
+removed, steady frames. Recorded per frame: emitter vertices, strands, and the UV and colour
+each strand reads from the converted face data. 85 states, identical for stock (two runs),
+fork on (two runs) and the fork with `particle_keep_tessfaces`, `particle_share_tessfaces`,
+`subdiv_reuse_structure` or `orco_subsurf_cache` off.
+
+Also still identical to stock: `test_particle_share_tessfaces.py`, `test_orco_cache.py`.
+
+### An error in `orco_subsurf_cache` found by this test, and corrected
+
+The new test showed a difference from stock that did not come from this change: for the
+frames after UV values were edited, 917 strand values of the child hair differed by up to
+0.0000004. Switching options off one at a time pointed at `orco_subsurf_cache` (entry 15).
+
+Cause: that option keeps the undeformed coordinates a Subdivision modifier produces, for as
+long as the face structure, the undeformed positions, the creases and the modifier settings
+are the same. UV maps were not on that list. Blender builds its subdivision structure from the
+UV maps as well, so after a UV edit stock builds it again, and the coordinates it then gives
+can differ from the earlier ones in the last digit. The fork kept using the earlier ones.
+
+Fix: the UV maps are now part of what the kept coordinates depend on, so a UV edit renews
+them. With the fix all 85 states match stock. The difference was far below anything visible,
+but it was a difference, and it was in the published fork from entry 15 until now.
+`test_orco_cache.py` did not include a UV edit; the new test does.

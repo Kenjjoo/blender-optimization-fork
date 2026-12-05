@@ -46,6 +46,8 @@ enum class Option {
   ParticleShareTessfaces = 9,
   /** CPU subdivision reuses the previous result's structure when only positions changed. */
   SubdivReuseStructure = 10,
+  /** A particle system keeps the emitter's legacy face data while the emitter's structure stays. */
+  ParticleKeepTessfaces = 11,
 };
 
 /**

@@ -104,6 +104,14 @@ void BKE_mesh_tessface_calc(Mesh *mesh);
 void BKE_mesh_tessface_ensure(Mesh *mesh);
 
 /**
+ * Fork (option `particle_keep_tessfaces`): write the #CD_ORIGSPACE layer of the legacy face data
+ * again from the #CD_ORIGSPACE_MLOOP corner layer, giving the values #BKE_mesh_tessface_calc
+ * would give. The legacy face data must have been made by #BKE_mesh_tessface_calc for a mesh
+ * with this structure, and the mesh must not have faces with more than four corners.
+ */
+void BKE_mesh_tessface_fork_origspace_update(Mesh *mesh);
+
+/**
  * Rotates the vertices of a face in case v[2] or v[3] (vertex index) is = 0.
  * this is necessary to make the `if #MFace.v4` check for quads work.
  */
