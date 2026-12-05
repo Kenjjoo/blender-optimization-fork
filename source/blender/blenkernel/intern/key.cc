@@ -14,6 +14,7 @@
 
 #include "MEM_guardedalloc.h"
 
+#include "BLI_fork_options.hh"
 #include "BLI_listbase.hh"
 #include "BLI_math_matrix_c.hh"
 #include "BLI_math_vector_c.hh"
@@ -22,6 +23,7 @@
 #include "BLI_string_utils.hh"
 #include "BLI_task.hh"
 #include "BLI_utildefines.hh"
+#include "BLI_vector.hh"
 
 #include "BLT_translation.hh"
 
@@ -687,6 +689,79 @@ static void key_evaluate_relative_float3(Key *key,
 {
   /* Creates the basis values of the reference key in target_data. */
   copy_key_float3(vertex_count, key, active_keyblock, key->refkey, target_data);
+
+  if (fork::option_enabled(fork::Option::ShapeKeysSingleParallelLoop)) {
+    /* Fork: the stock code below starts one parallel loop per active key. With many active keys
+     * on a small mesh, starting the loops costs more than the work in them. Collect the active
+     * keys first, then run a single parallel loop over the vertices that applies every key.
+     *
+     * Every vertex still receives the keys in the same order with the same operations, so the
+     * result is bit-for-bit identical. Vertices are processed in small blocks, key by key, to
+     * keep reading each key's data sequentially. */
+    struct ActiveKey {
+      const float *weights;
+      float curval;
+      const float *from;
+      const float *reffrom;
+      char *freefrom;
+    };
+    Vector<ActiveKey, 64> active_keys;
+    for (std::pair<int, KeyBlock &> enumerator : key->block.enumerate()) {
+      KeyBlock &kb = enumerator.second;
+      if (&kb == key->refkey) {
+        continue;
+      }
+      if (keys_to_process && !(*keys_to_process)[enumerator.first]) {
+        continue;
+      }
+      if (kb.flag & KEYBLOCK_MUTE || kb.totelem != vertex_count) {
+        continue;
+      }
+      if (kb.curval == 0.0f) {
+        continue;
+      }
+      KeyBlock *reference_kb = static_cast<KeyBlock *>(BLI_findlink(&key->block, kb.relative));
+      if (reference_kb == nullptr) {
+        continue;
+      }
+      ActiveKey active_key;
+      active_key.weights = per_keyblock_weights ? per_keyblock_weights[enumerator.first] : nullptr;
+      active_key.curval = kb.curval;
+      active_key.freefrom = nullptr;
+      active_key.from = reinterpret_cast<float *>(
+          key_block_get_data(key, active_keyblock, &kb, &active_key.freefrom));
+      active_key.reffrom = static_cast<float *>(reference_kb->data);
+      active_keys.append(active_key);
+    }
+
+    const int block_size = 256;
+    threading::parallel_for(IndexRange(vertex_count), 1024, [&](const IndexRange range) {
+      for (int64_t block_start = range.start(); block_start < range.one_after_last();
+           block_start += block_size)
+      {
+        const int64_t block_end = std::min<int64_t>(block_start + block_size,
+                                                    range.one_after_last());
+        for (const ActiveKey &active_key : active_keys) {
+          for (int64_t i = block_start; i < block_end; i++) {
+            const float weight = active_key.weights ?
+                                     (active_key.weights[i] * active_key.curval) :
+                                     active_key.curval;
+            /* Each vertex has 3 floats. */
+            const int vector_index = int(i) * 3;
+            add_weighted_vector(
+                vector_index, weight, active_key.reffrom, active_key.from, target_data);
+          }
+        }
+      }
+    });
+
+    for (const ActiveKey &active_key : active_keys) {
+      if (active_key.freefrom) {
+        MEM_delete(active_key.freefrom);
+      }
+    }
+    return;
+  }
 
   /* Cannot use auto [keyblock_index, kb] here because that would throw a warning at the
    * parallel_for. */

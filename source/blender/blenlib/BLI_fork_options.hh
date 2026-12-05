@@ -34,6 +34,8 @@ enum class Option {
   NodesAnimationNotTimeDependent = 3,
   /** Corrective Smooth modifier evaluation uses multiple threads. */
   CorrectiveSmoothThreaded = 4,
+  /** Shape key mixing uses one parallel loop over vertices instead of one per active key. */
+  ShapeKeysSingleParallelLoop = 5,
 };
 
 /**

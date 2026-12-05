@@ -21,6 +21,7 @@ static const char *option_names[] = {
     "skip_constant_animation",
     "nodes_animation_not_time_dependent",
     "corrective_smooth_threaded",
+    "shape_keys_single_parallel_loop",
 };
 
 const char *option_name(const Option option)
