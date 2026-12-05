@@ -55,6 +55,13 @@ merges from the official release branch stay conflict-free.
 | `driver_unshare_only_shared` | The driver "un-share" step only handles drivers that write to possibly shared data, not every driver of the object. Measured with `tests/bench_driver_unshare.py`: 1.67 → 0.66 ms per frame for 3000 pose-bone drivers plus one object-level driver, identical values. | [02](plans/02_optimization_candidates.md) B4 |
 | `skip_constant_animation` | A frame change does not re-evaluate an Action whose curves are all constant, unless something was edited. In a viewport test a character with constant keys went from 12.8 fps to a steady 24 fps. Output identical to stock in `tests/test_constant_animation.py`. | [05](plans/05_playback_work_log.md) entry 4 |
 | `nodes_animation_not_time_dependent` | A Geometry Nodes modifier is no longer re-evaluated every frame just because its node group has drivers or other animation data. `tests/test_nodes_time_dependence.py`: 10.1 → 0.001 ms per frame, identical geometry. | [05](plans/05_playback_work_log.md) entry 6 |
+| `corrective_smooth_threaded` | The Corrective Smooth modifier uses multiple threads, with bit-identical results. Largest gain on the real test scene. `tests/test_deform_identity.py`. | [05](plans/05_playback_work_log.md) entry 8 |
+| `shape_keys_single_parallel_loop` | Shape key mixing starts one parallel loop for all active keys instead of one per key. Identical results. `tests/test_deform_identity.py`. | [05](plans/05_playback_work_log.md) entry 9 |
+| `eval_mesh_share_idprops` | The temporary evaluated copy of a mesh points at its source's custom properties instead of duplicating thousands of them every frame. Reads are unchanged; see the entry for the one known difference. `tests/test_eval_mesh_idprops.py`. | [05](plans/05_playback_work_log.md) entry 10 |
+
+Real test scene (two characters, 40,518 drivers, 17,468 shape keys, 2.9 million vertices), all
+options on versus all off: evaluation 31.9 → 17.9 ms per frame, viewport playback 16.0 → 23.2
+fps, results identical to the stock build. See entry 13.
 
 Diagnostics (no behaviour change): set `BLENDER_FORK_FRAME_LOG` to a file path to record where
 each playback frame's time goes, then run `tests/analyze_frame_log.py` on it. The full record of

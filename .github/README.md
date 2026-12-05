@@ -2,9 +2,8 @@ Blender Optimization Fork
 =========================
 
 > [!WARNING]
-> **Very early stage.** Two small changes are in so far (see "Status" below). Most of the
-> work to date is source surveys and plans. Expect no noticeable difference from official
-> Blender 5.3 yet.
+> **Early stage.** A handful of changes are in (see "Status" below), each measured and each
+> with an off switch. Tested on Windows only, on one machine and one production scene so far.
 
 A personal, performance-focused fork of [Blender](https://www.blender.org) based on the official
 `blender-v5.3-release` branch.
@@ -28,8 +27,19 @@ Implemented, each with its own off switch and a test:
 | Autosave waits for playback to stop | Removes the periodic freeze when autosave fires in the middle of animation playback. Waits at most one extra autosave interval. | Verified: no autosave during playback, autosave after stopping. |
 | Driver "un-share" step only where needed | Stock runs this step over every driver of an object as soon as one driver needs it. | 1.67 → 0.66 ms per frame on a test rig with 3,000 pose-bone drivers plus one object-level driver. Driven values identical to stock. |
 
-Tried and dropped: a change to "Frame Dropping" playback. Measurement showed stock already
-behaves correctly, so it was not included.
+| Constant animation is not re-evaluated | A character whose Action does not change over time no longer recomputes its rig, drivers, meshes and GPU buffers every frame. | Viewport test: 12.8 → 24 fps. Behaviour identical to stock in ten scenarios. |
+| Geometry Nodes groups with drivers | Their modifier is no longer re-run on every frame. | 10.1 → 0.001 ms per frame on a 263k-vertex test, identical geometry. |
+| Corrective Smooth on multiple threads | The modifier was single-threaded. | Bit-identical results; the largest gain on the production scene below. |
+| Shape keys in one parallel loop | One parallel loop for all active keys instead of one per key. | 1.4 → 0.7 ms on a mesh with 117 active keys, identical results. |
+| Evaluated meshes share custom properties | Thousands of importer properties on a mesh are no longer duplicated and freed every frame. | 2.7 ms saved per frame on the production scene. |
+
+On a production scene (two characters, 40,518 drivers, 17,468 shape keys, 2.9 million vertices)
+with all changes on versus all off: computing a frame went from 31.9 ms to 17.9 ms, and
+viewport playback from 16.0 fps to 23.2 fps. Every bone matrix and deformed vertex is identical
+to the stock build.
+
+Tried and dropped: a change to "Frame Dropping" playback (measurement showed stock already
+behaves correctly) and caching animation curve targets (risk of stale pointers).
 
 Surveys of the 5.3 source, with ranked candidates, are in [fork/plans/](../fork/plans/):
 what already uses multiple cores, autosave, viewport and render candidates, why playback does

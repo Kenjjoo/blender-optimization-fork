@@ -16,6 +16,8 @@ WARMUP = float(args[0])
 DURATION = float(args[1])
 info_path = args[2]
 NO_HANDLERS = len(args) > 3 and args[3] == "nohandlers"
+# "without=<text>" removes only the frame handlers whose module name contains <text>.
+WITHOUT = args[3][len("without="):] if len(args) > 3 and args[3].startswith("without=") else ""
 
 
 def override():
@@ -27,6 +29,11 @@ def override():
 
 def start():
     scene = bpy.context.scene
+    if WITHOUT:
+        for handlers in (bpy.app.handlers.frame_change_pre, bpy.app.handlers.frame_change_post):
+            for handler in list(handlers):
+                if WITHOUT in getattr(handler, "__module__", ""):
+                    handlers.remove(handler)
     if NO_HANDLERS:
         # In memory only: shows how much the add-on frame-change handlers cost.
         bpy.app.handlers.frame_change_pre.clear()
