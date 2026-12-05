@@ -15,6 +15,7 @@ args = sys.argv[sys.argv.index("--") + 1:]
 WARMUP = float(args[0])
 DURATION = float(args[1])
 info_path = args[2]
+NO_HANDLERS = len(args) > 3 and args[3] == "nohandlers"
 
 
 def override():
@@ -26,6 +27,10 @@ def override():
 
 def start():
     scene = bpy.context.scene
+    if NO_HANDLERS:
+        # In memory only: shows how much the add-on frame-change handlers cost.
+        bpy.app.handlers.frame_change_pre.clear()
+        bpy.app.handlers.frame_change_post.clear()
     window = bpy.context.window_manager.windows[0]
     lines = ["windows=%d sync_mode=%s fps=%d" % (
         len(bpy.context.window_manager.windows), scene.sync_mode, scene.render.fps)]

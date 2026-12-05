@@ -1006,7 +1006,9 @@ static void wm_draw_area_offscreen(bContext *C, wmWindow *win, ScrArea *area, bo
       }
 
       CTX_wm_region_set(C, &region);
+      fork::frame_log("region_layout_begin", area ? area->spacetype * 100 + region.regiontype : region.regiontype);
       ED_region_do_layout(C, &region);
+      fork::frame_log("region_layout_end", 0);
       CTX_wm_region_set(C, nullptr);
     }
   }
@@ -1069,7 +1071,9 @@ static void wm_draw_area_offscreen(bContext *C, wmWindow *win, ScrArea *area, bo
       Scene *scene = WM_window_get_active_scene(win);
       wm_draw_region_buffer_create(scene, &region, false, use_viewport);
       wm_draw_region_bind(&region, 0);
+      fork::frame_log("region_draw_begin", area ? area->spacetype * 100 + region.regiontype : region.regiontype);
       ED_region_do_draw(C, &region);
+      fork::frame_log("region_draw_end", 0);
       wm_draw_region_unbind(&region);
     }
 

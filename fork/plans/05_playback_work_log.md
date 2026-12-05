@@ -259,3 +259,160 @@ Frame rate reached: 15.9 fps of 24. A frame needs about 59 ms and has 41.7 ms.
    time; the frames are simply too expensive. Not implemented, and no longer a priority.
 4. The remaining 12.8 ms ("everything else") needs a finer breakdown before choosing a target:
    bones and constraints, the five add-on frame-change handlers, and per-update overhead.
+
+## Entry 8: Corrective Smooth on multiple threads (`corrective_smooth_threaded`)
+
+- Survey item: `02_optimization_candidates.md` B1. Chosen because the real-scene breakdown in
+  entry 7 showed 16 Corrective Smooth modifiers costing 13.9 of 32 ms per frame.
+- Why the stock modifier is single-threaded: its loops run over edges and face corners and add
+  into the vertices they touch ("scatter"). Two threads could write the same vertex.
+- Change (`modifiers/intern/MOD_correctivesmooth.cc`, namespace `fork_corrective_smooth`):
+  compute the same sums per vertex ("gather"), so every vertex only writes its own data.
+  - Smoothing: per vertex, loop over its edges in ascending edge order and add or subtract the
+    edge direction, exactly as the stock edge loop does for that vertex. Each iteration reads
+    the previous positions and writes into a second buffer, so it is one parallel loop.
+  - Tangent spaces: computed per face in parallel; each face writes only its own corners.
+  - Applying the deltas: per vertex, over its corners in ascending corner order.
+  - Vertex-group weights and the "pin boundary" mask are computed per vertex in parallel.
+- Why results are identical: for each vertex the same floating point operations run on the
+  same values in the same order as in the stock code. The build targets a CPU baseline without
+  fused multiply-add, so the compiler cannot merge operations differently in the two versions.
+- Topology tables (vertex → edges, vertex → corners, boundary vertices) depend only on the
+  mesh topology. They are cached, keyed on the implicit-sharing info and version of the
+  topology arrays, held with weak references so a key cannot be reused by other data.
+- Fallback to the stock code: when a face uses the same vertex twice (invalid mesh; the stock
+  corner order then differs from ascending order), or when the option is off.
+- Second step: one parallel pass per iteration instead of two, and chunks of 512 vertices, so
+  small meshes still spread over many threads. On the scene's 18k-vertex body mesh (four
+  modifiers at 20 iterations): 1.3 ms → 0.65 ms per modifier.
+- Results on the real scene (background mode, median per frame, fingerprints identical to the
+  stock build in every run): 31.9 ms → 23.5 ms → 21.0 ms after the second step.
+
+## Entry 9: shape keys in one parallel loop (`shape_keys_single_parallel_loop`)
+
+- Found with the per-object timing in entry 12: the body mesh (18k vertices, 117 active of 872
+  keys) spent 1.4 ms in the shape key step. Stock starts one parallel loop per active key
+  (`blenkernel/intern/key.cc`, `key_evaluate_relative_float3`); with many active keys on a
+  small mesh, starting the loops costs more than the work.
+- Change: collect the active keys, then one parallel loop over the vertices that applies every
+  key, in blocks of 256 vertices so each key's data is still read sequentially. Every vertex
+  receives the keys in the same order, so the result is identical.
+- Result: 1.4 ms → 0.7 ms for that mesh's shape key step.
+
+## Entry 10: evaluated mesh copies share custom properties (`eval_mesh_share_idprops`)
+
+- Found by timing the body mesh's evaluation step by step: copying the mesh for the first
+  modifier took 2.7–3.3 ms and releasing the previous copy 0.9 ms, on an 18k-vertex mesh.
+  The mesh data itself is shared cheaply. The time went into duplicating the mesh's custom
+  properties: the importer stores collections with about 1,800 entries on the mesh
+  (`DazMorphFiles`, `DazBodyPart`, `DazDhdmFiles`), and Blender duplicates all of them for the
+  temporary evaluated mesh on every frame and frees them again on the next.
+- Change:
+  - `BKE_lib_id.hh`: copy flag `LIB_ID_COPY_FORK_SHARE_IDPROPS`; `intern/lib_id.cc` then makes
+    the copy point at the source's properties.
+  - `BKE_mesh_types.hh`: `MeshRuntime::fork_idprops_borrowed`; `intern/mesh.cc` and
+    `intern/lib_id_delete.cc` never free borrowed properties (both free orders are covered).
+  - `intern/mesh_data_update.cc`: used only for the first copy of the input mesh in the leading
+    deform modifiers, only during dependency graph evaluation, only when the input mesh is the
+    one the dependency graph owns for that object.
+- Why it is safe: the input mesh outlives the evaluated result (the result is released when
+  the object is evaluated again, which always happens after the input was refreshed, or when
+  the object's evaluated data is freed). A copy made from the evaluated mesh (`to_mesh`,
+  `new_from_object`, `.copy()`) still gets its own properties.
+- Known difference from stock: writing a custom property through an evaluated mesh, which
+  Blender does not keep anyway, now also changes the value seen through the dependency graph's
+  copy of that mesh until that copy is refreshed. Reads are unchanged.
+- Test: `fork/tests/test_eval_mesh_idprops.py`: reading during playback, changing and
+  adding/removing properties, `to_mesh`, `new_from_object`, copies, a constructive modifier,
+  hiding the deform modifier, edit mode, two objects sharing a mesh, deleting an object,
+  applying the modifier, replacing and removing the mesh, 100 more frames, scene reset. Output
+  identical for stock, option off and option on; no crash and no new leak report.
+- Result on the real scene: 20.6 ms → 17.9 ms per frame, fingerprints identical.
+
+## Entry 11: broad identity test for entries 8 and 9
+
+- `fork/tests/test_deform_identity.py` hashes the exact evaluated vertex positions of animated
+  meshes over 232 case/frame combinations: shape keys (1, 5 and 40 keys, with vertex groups,
+  relative keys, muted keys and keys at zero) on a grid, a UV sphere and a mesh with n-gons,
+  triangles, loose edges and a loose vertex; Corrective Smooth in 15 configurations (both
+  smoothing types, with and without vertex group, pin boundary, inverted group, only smooth,
+  bind rest source, 0, 1 and 33 iterations) on a grid, the monkey and the mixed mesh; and a
+  combined stack with a subdivision between two Corrective Smooth modifiers.
+- Result: identical for the stock build (two runs), the fork with all options on (two runs)
+  and the fork with all options off.
+- One case had to be left out: Corrective Smooth on the UV sphere. There the **stock build
+  itself** is not reproducible; two runs of the same stock binary differ by one unit in the
+  last place on about 46 of 1,106 vertices. The fork differs from a stock run by the same
+  amount on a similar number of vertices. An exact comparison is not possible for that mesh.
+
+## Entry 12: more diagnostics
+
+All are off unless an environment variable is set, and change no behaviour.
+
+- Frame log (`BLENDER_FORK_FRAME_LOG`) now also records the phases of a frame change
+  (`blenkernel/intern/scene.cc`), the stages of the dependency graph evaluation
+  (`depsgraph/intern/depsgraph_eval.cc`, `eval/deg_eval.cc`), and the layout and draw time of
+  every editor region (`windowmanager/intern/wm_draw.cc`; the value is space type × 100 +
+  region type).
+- Critical path (`BLENDER_FORK_CRITICAL_PATH=<file>` together with `--debug-depsgraph-time`):
+  after each evaluation, the longest chain of dependent operations by time is appended to the
+  file, grouped by data-block and component, plus the 25 slowest operations
+  (`depsgraph/intern/eval/deg_eval_fork.cc`). This is the earliest an evaluation could finish
+  with unlimited threads, and it is what limits a scene that stops scaling with more threads.
+- `fork/tests/bench_real_scene_breakdown.py` now also measures add-on frame handlers and
+  constraints. `fork/tests/play_real_scene.py` takes `nohandlers` to remove add-on frame
+  handlers in memory for one run.
+- `fork/scripts/build_unattended.bat` now reports failure when the log has compiler or CMake
+  errors. Before, a failed build was reported as OK if an older `blender.exe` existed.
+
+## Entry 13: where the real scene stands after entries 8 to 10
+
+Same scene as entry 7, opened read-only.
+
+**Evaluation per frame, background mode** (median; fingerprints identical to stock at every
+step):
+
+| State | Per frame |
+|---|---|
+| Stock, and fork with all options off | 31.9–32.6 ms |
+| + Corrective Smooth on multiple threads | 23.5 ms |
+| + one pass per iteration, smaller chunks | 21.0 ms |
+| + shape keys in one parallel loop | about 20.6 ms |
+| + evaluated mesh copies share custom properties | 17.9 ms |
+
+**Viewport playback** (`fork/tests/play_real_scene.py`, hidden window, the file's own layout
+with three 3D viewports, 30 s, "Play Every Frame", target 24 fps):
+
+| | Evaluate | Draw | Frame-to-frame | Frame rate |
+|---|---|---|---|---|
+| Fork, all options off (stock behaviour) | 34.3 ms | 26.8 ms | 61.9 ms | 16.0 fps |
+| Fork, all options on | 19.4 ms | 22.3 ms | 42.5 ms | 23.2 fps |
+| Fork on, add-on frame handlers removed in memory | 16.7 ms | 11.5 ms | 41.6 ms | 24.0 fps |
+
+**What the remaining time is:**
+
+- Why evaluation stopped scaling beyond 8 threads: a chain of steps that must run one after
+  another. Before the changes it was 14.4 ms (rig animation 3.0 ms, then the body mesh
+  11.0 ms). Now it is 9.2 ms: rig animation 3.4 ms (3,500 to 4,200 F-curves per rig,
+  evaluated on one thread), then the body mesh 5.5 ms.
+- Per frame the scene evaluates 21,500 of its 56,700 operations.
+- **Add-on frame handlers cost about 11 ms per frame in the viewport.** Five are registered
+  (Auto-Rig Pro twice, Photographer, FLIPout, KNJ Studio body physics). Every frame the
+  camera object, the camera data and the Scene are marked as changed, which matches
+  Photographer's `update_render_camera`. That forces a second evaluation pass, a re-copy of
+  the Scene, and a redraw of every editor: the Outliner alone takes 7.4 ms per frame to
+  rebuild, plus the Properties editor and headers. With the handlers removed for a test run,
+  drawing drops from 22.3 to 11.5 ms and the scene holds 24 fps with about 13 ms to spare.
+- Drawing the three 3D viewports costs about 10 ms per frame together (3.2 ms each).
+- One object, "(BS)_Proxy_Genesis 8 Female Mesh", has six modifiers that fail on every frame
+  ("Vertices changed from 18291 to 410", "Bind vertex count mismatch"). They do nothing except
+  log an error each frame; they need re-binding or removing in the file.
+
+**Not done, in order of expected value:**
+
+1. Rig animation: 3.4 ms on one thread per rig, on the critical chain (survey P2). The safe
+   version of a speed-up is still open (see entry 5).
+2. Redraw storm from property writes (survey G3): a handler writing any property redraws and
+   rebuilds every editor. Changing that changes how often add-on panels are drawn, so it needs
+   an add-on compatibility pass.
+3. GPU buffer reuse (survey B10).
