@@ -88,3 +88,13 @@ Each test confirms or rules out one suspect. Change one thing at a time.
 Small, low-risk, no add-on-visible change: **T8** (autosave during playback, done), ~~T2~~ (frame
 dropping), **T5** (extra windows), **P1a** (empty slot), **P8**. Then **P1b** and **P2**.
 **P1c** and **T1** are the large ones and need the measurements first.
+
+## Measurements so far
+
+- **P1 confirmed** (`fork/tests/bench_idle_playback.py`, background mode, 300-bone rig with
+  1,794 time-independent drivers and a 150k-vertex skinned mesh, median per frame):
+  no animation 0.001 ms, one bone with two identical keyframes 0.62 ms, one bone really moving
+  0.63 ms. A flat Action costs the same as a moving one. Background mode has no viewport, so
+  these numbers leave out drawing and GPU buffer rebuilds (B10), which come on top.
+- **T2 not confirmed**, see the table above.
+- **T8 done** (`autosave_skip_playback`).
