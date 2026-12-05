@@ -26,6 +26,8 @@ namespace blender::fork {
 enum class Option {
   /** Do not write the auto-save file while animation playback is running. */
   AutosaveSkipPlayback = 0,
+  /** The driver un-share step only handles drivers that write to possibly shared data. */
+  DriverUnshareOnlyShared = 1,
 };
 
 /**

@@ -52,6 +52,7 @@ merges from the official release branch stay conflict-free.
 | Option name | What it changes | Plan |
 |---|---|---|
 | `autosave_skip_playback` | Autosave waits until animation playback stops (at most one extra autosave interval). | [03](plans/03_playback_survey.md) T8 |
+| `driver_unshare_only_shared` | The driver "un-share" step only handles drivers that write to possibly shared data, not every driver of the object. Measured with `tests/bench_driver_unshare.py`: 1.67 → 0.66 ms per frame for 3000 pose-bone drivers plus one object-level driver, identical values. | [02](plans/02_optimization_candidates.md) B4 |
 
 Three ways back to stock behaviour, from quickest to most thorough:
 

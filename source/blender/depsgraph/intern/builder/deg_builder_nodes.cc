@@ -16,8 +16,10 @@
 
 #include "MEM_guardedalloc.h"
 
+#include "BLI_fork_options.hh"
 #include "BLI_listbase.hh"
 #include "BLI_span.hh"
+#include "BLI_vector.hh"
 #include "BLI_utildefines.hh"
 
 #include "DNA_action_types.h"
@@ -1337,12 +1339,17 @@ void DepsgraphNodeBuilder::build_action(bAction *action)
 void DepsgraphNodeBuilder::build_animdata_drivers(ID *id, AnimData *adt)
 {
   bool needs_unshare = false;
+  /* Fork: indices of the drivers that write to possibly shared data. */
+  Vector<int> shared_driver_indices;
 
   /* Drivers. */
 
   for (const auto [driver_index, fcu] : adt->drivers.enumerate()) {
     build_driver(id, &fcu, driver_index);
-    needs_unshare = needs_unshare || data_path_maybe_shared(*id, fcu.rna_path());
+    if (data_path_maybe_shared(*id, fcu.rna_path())) {
+      needs_unshare = true;
+      shared_driver_indices.append(int(driver_index));
+    }
   }
 
   if (!needs_unshare) {
@@ -1350,12 +1357,23 @@ void DepsgraphNodeBuilder::build_animdata_drivers(ID *id, AnimData *adt)
   }
 
   ID *id_cow = get_cow_id(id);
-  ensure_operation_node(id,
-                        NodeType::PARAMETERS,
-                        OperationCode::DRIVER_UNSHARE,
-                        [id_cow](blender::Depsgraph *depsgraph) {
-                          BKE_animsys_eval_driver_unshare(depsgraph, id_cow);
-                        });
+  ensure_operation_node(
+      id,
+      NodeType::PARAMETERS,
+      OperationCode::DRIVER_UNSHARE,
+      [id_cow, shared_driver_indices = std::move(shared_driver_indices)](
+          blender::Depsgraph *depsgraph) {
+        /* Fork: only the drivers that write to possibly shared data need un-sharing. The stock
+         * code un-shares every driver of the ID, which costs two path resolves and two writes
+         * per driver on every update, including the thousands of pose-bone, custom property and
+         * shape-key value drivers that are known to be safe. */
+        if (fork::option_enabled(fork::Option::DriverUnshareOnlyShared)) {
+          BKE_animsys_eval_driver_unshare_indices(depsgraph, id_cow, shared_driver_indices);
+        }
+        else {
+          BKE_animsys_eval_driver_unshare(depsgraph, id_cow);
+        }
+      });
 }
 
 void DepsgraphNodeBuilder::build_driver(ID *id, FCurve *fcurve, int driver_index)

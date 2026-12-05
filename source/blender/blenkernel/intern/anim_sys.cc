@@ -3809,6 +3809,30 @@ void BKE_animsys_update_driver_array(ID *id)
   }
 }
 
+static void animsys_driver_unshare(PointerRNA &id_ptr, FCurve &fcu, const bool is_active_depsgraph)
+{
+  /* Resolve the driver RNA path. */
+  PathResolvedRNA anim_rna;
+  const ParsedRNAPathRef rna_path = fcu.rna_path_parsed();
+  if (!BKE_animsys_rna_path_resolve(&id_ptr, rna_path, fcu.array_index, &anim_rna)) {
+    return;
+  }
+
+  /* Write the current value back to RNA. */
+  float curval;
+  if (!BKE_animsys_read_from_rna_path(&anim_rna, &curval)) {
+    return;
+  }
+  if (!BKE_animsys_write_to_rna_path(&anim_rna, curval, /*force_write=*/true)) {
+    return;
+  }
+
+  if (is_active_depsgraph) {
+    /* Also un-share the original data, as the driver evaluation will write here too. */
+    animsys_write_orig_anim_rna(&id_ptr, rna_path, fcu.array_index, curval);
+  }
+}
+
 void BKE_animsys_eval_driver_unshare(Depsgraph *depsgraph, ID *id_eval)
 {
   BLI_assert(DEG_is_evaluated(id_eval));
@@ -3818,26 +3842,27 @@ void BKE_animsys_eval_driver_unshare(Depsgraph *depsgraph, ID *id_eval)
   const bool is_active_depsgraph = DEG_is_active(depsgraph);
 
   for (FCurve &fcu : adt->drivers) {
-    /* Resolve the driver RNA path. */
-    PathResolvedRNA anim_rna;
-    const ParsedRNAPathRef rna_path = fcu.rna_path_parsed();
-    if (!BKE_animsys_rna_path_resolve(&id_ptr, rna_path, fcu.array_index, &anim_rna)) {
-      continue;
-    }
+    animsys_driver_unshare(id_ptr, fcu, is_active_depsgraph);
+  }
+}
 
-    /* Write the current value back to RNA. */
-    float curval;
-    if (!BKE_animsys_read_from_rna_path(&anim_rna, &curval)) {
-      continue;
-    }
-    if (!BKE_animsys_write_to_rna_path(&anim_rna, curval, /*force_write=*/true)) {
-      continue;
-    }
+void BKE_animsys_eval_driver_unshare_indices(Depsgraph *depsgraph,
+                                             ID *id_eval,
+                                             const Span<int> driver_indices)
+{
+  BLI_assert(DEG_is_evaluated(id_eval));
 
-    if (is_active_depsgraph) {
-      /* Also un-share the original data, as the driver evaluation will write here too. */
-      animsys_write_orig_anim_rna(&id_ptr, rna_path, fcu.array_index, curval);
-    }
+  AnimData *adt = BKE_animdata_from_id(id_eval);
+  if (adt->driver_array == nullptr) {
+    /* Should not happen, the array is built together with the evaluated copy. */
+    BKE_animsys_eval_driver_unshare(depsgraph, id_eval);
+    return;
+  }
+  PointerRNA id_ptr = RNA_id_pointer_create(id_eval);
+  const bool is_active_depsgraph = DEG_is_active(depsgraph);
+
+  for (const int driver_index : driver_indices) {
+    animsys_driver_unshare(id_ptr, *adt->driver_array[driver_index], is_active_depsgraph);
   }
 }
 

@@ -364,6 +364,13 @@ void animsys_evaluate_action_group(PointerRNA *ptr,
 
 void BKE_animsys_eval_animdata(Depsgraph *depsgraph, ID *id);
 void BKE_animsys_eval_driver_unshare(Depsgraph *depsgraph, ID *id);
+/**
+ * Fork: same as #BKE_animsys_eval_driver_unshare, but only for the drivers with the given indices
+ * (into `AnimData::driver_array`), instead of for every driver of the ID.
+ */
+void BKE_animsys_eval_driver_unshare_indices(Depsgraph *depsgraph,
+                                             ID *id,
+                                             Span<int> driver_indices);
 void BKE_animsys_eval_driver(Depsgraph *depsgraph, ID *id, int driver_index, FCurve *fcu_orig);
 
 void BKE_animsys_update_driver_array(ID *id);
