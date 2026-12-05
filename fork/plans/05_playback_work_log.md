@@ -520,3 +520,71 @@ So on this model the mesh copies are minor and the strand computation dominates,
 0.5 ms per system even for systems with a single parent strand. That points at fixed
 per-system overhead (set-up of vertex-group weights, force fields and worker tasks) more than
 at the strands themselves. That is the next thing to measure.
+
+## Entry 16: particle hair, second change: threaded subdivision (`subdiv_threaded_refine`)
+
+### Where the time was
+
+After entry 15 the largest single cost of a pose update on "Ashe" was the Subdivision Surface
+modifier itself, about 29 ms of 53 ms. It runs on the CPU, because Blender can only subdivide
+on the graphics card when Subdivision is the last modifier, and here the hair comes after it.
+
+| Part of CPU Subdivision | Time |
+|---|---|
+| Recomputing all subdivided vertices from the coarse mesh ("refine") | about 13.5 ms, one thread |
+| Building the output mesh from them | about 19 ms over all objects, already threaded |
+
+### The change
+
+The refine step now uses the multi-threaded evaluator that the OpenSubdiv library already
+ships (`TbbEvaluator`). Each output vertex is still computed by the same formula from the same
+inputs, only on several threads, so results are the same bit for bit. Sampling of individual
+surface points is untouched.
+
+Code: `intern/opensubdiv/internal/evaluator/eval_output_cpu_threaded.h` (new) and three lines
+in `evaluator_impl.cc`.
+
+### Results ("Ashe", one pose update)
+
+| Build | Time |
+|---|---|
+| Stock 5.3.1 | 88.5 ms |
+| Fork, entry 15 only | 53.4 ms |
+| Fork, entry 15 and this change | 41.2 ms |
+
+Values (emitter vertices and hair strands) identical to stock.
+
+Production scene (no hair, 31 Subdivision modifiers): no measurable difference, 18.3 to 19.0 ms
+per frame with the option on and 18.3 ms with it off over two runs each, which is within run
+to run variation. Results identical. Subdivision is the last modifier there, so it mostly
+does not run on the CPU.
+
+### Tests
+
+`fork/tests/test_subdiv_identity.py`: 5 meshes (grid, monkey, cube, torus, a mesh with n-gons,
+triangles and loose edges) × 17 subdivision settings, each evaluated twice. 168 results, the
+same for stock (two runs) and fork (two runs). `test_orco_cache.py` and
+`test_deform_identity.py` also still match stock.
+
+One case is left out of the test: the mixed mesh with creases present but switched off in the
+modifier. The **stock** build gives a different result there on each run, so there is nothing
+exact to compare against. This is a stock behaviour, not caused by the fork.
+
+### Tried and dropped: running small hair systems without worker tasks
+
+Entry 15 suggested fixed per-system overhead. Running systems with few strands directly,
+without starting worker tasks, made child strands about 10 times slower (the children of even
+a small system are numerous enough to need the workers). Reverted, not committed.
+
+### Remaining cost on "Ashe" (41 ms per update)
+
+| Part | Time |
+|---|---|
+| CPU Subdivision (now mostly building the output mesh) | about 17 ms |
+| Hair on the body (1 system) | 7 to 9 ms: triangle conversion 1.9, parent strands 1.6, child strands 2.9 |
+| Hair on the cap (25 systems) | about 13 ms |
+| Everything else (rig, other modifiers) | remainder |
+
+The other particle hair changes on the roadmap (undeformed copy only when needed, fewer
+invalidations, cached vertex-group weights) each address well under 1 ms on this model. They
+stay on the roadmap but are not expected to show a measurable gain here.

@@ -56,6 +56,10 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 | Positions-only redraw: keep UVs, colours and strand layout on the GPU | Medium |
 | Cache the undeformed second mesh so Subdivision runs once | **Done** (Mask not covered) |
 | Cache the triangle conversion for meshes without n-gons | Medium |
+| Subdivision on the CPU: recompute vertices on several threads | **Done** |
+
+Real hair model, one pose update: 88.5 → 41.2 ms so far. The remaining small items above are
+each under 1 ms on that model (work log entry 16).
 
 ## Later
 

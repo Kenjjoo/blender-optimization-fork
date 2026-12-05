@@ -19,6 +19,13 @@ Production scene: two characters, 40,518 drivers, 17,468 shape keys, 2.9 million
 | Viewport playback (target 24 fps) | 16.0 fps | 23.2 fps |
 | Result (every bone and vertex) | – | identical |
 
+Character with particle hair after a Subdivision modifier:
+
+| | Official 5.3 | This fork |
+|---|---|---|
+| Time for one pose update | 88.5 ms | 41.2 ms |
+| Result (every vertex and hair strand) | – | identical |
+
 What it changes
 ---------------
 
@@ -30,6 +37,7 @@ What it changes
 - **Driver bookkeeping** only touches the drivers that need it.
 - **Autosave** waits until playback stops.
 - **Particle hair after Subdivision** no longer makes Subdivision run twice per update.
+- **Subdivision Surface on the CPU** uses several threads for its main step.
 
 Each change is measured, tested against official Blender, and can be switched off.
 
