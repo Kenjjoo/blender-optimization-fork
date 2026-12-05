@@ -17,7 +17,10 @@
 #include <opensubdiv/osd/types.h>
 #include <opensubdiv/version.h>
 
+#include "BLI_fork_options.hh"
+
 #include "internal/evaluator/eval_output_cpu.h"
+#include "internal/evaluator/eval_output_cpu_threaded.h"
 #include "internal/evaluator/eval_output_gpu.h"
 #include "internal/evaluator/evaluator_cache_impl.h"
 #include "internal/evaluator/patch_map.h"
@@ -556,6 +559,11 @@ OpenSubdiv_Evaluator *openSubdiv_createEvaluatorFromTopologyRefiner(
                                                          2,
                                                          patch_table,
                                                          evaluator_cache);
+  }
+  else if (blender::fork::option_enabled(blender::fork::Option::SubdivThreadedRefine)) {
+    // Fork: refine on multiple threads, see eval_output_cpu_threaded.h.
+    eval_output = new blender::opensubdiv::CpuThreadedRefineEvalOutput(
+        vertex_stencils, varying_stencils, all_face_varying_stencils, 2, patch_table);
   }
   else {
     eval_output = new blender::opensubdiv::CpuEvalOutput(

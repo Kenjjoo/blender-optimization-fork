@@ -46,6 +46,7 @@ if(WITH_OPENSUBDIV)
     internal/evaluator/eval_output.h
     internal/evaluator/eval_output_cpu.cc
     internal/evaluator/eval_output_cpu.h
+    internal/evaluator/eval_output_cpu_threaded.h
     internal/evaluator/eval_output_gpu.cc
     internal/evaluator/eval_output_gpu.h
     internal/evaluator/evaluator_cache_impl.cc

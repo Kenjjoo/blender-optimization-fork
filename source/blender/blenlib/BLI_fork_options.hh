@@ -40,6 +40,8 @@ enum class Option {
   EvalMeshShareIdProps = 6,
   /** Reuse the undeformed coordinates a Subdivision Surface modifier produces for later modifiers. */
   OrcoSubsurfCache = 7,
+  /** CPU subdivision refines vertices on multiple threads. */
+  SubdivThreadedRefine = 8,
 };
 
 /**
