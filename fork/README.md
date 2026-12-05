@@ -37,7 +37,12 @@ merges from the official release branch stay conflict-free.
 ## Workflow
 
 1. Build stock 5.3 from this repository (baseline). See [SETUP_GUIDE.md](SETUP_GUIDE.md).
-   Findings so far are in [plans/](plans/).
+   Findings so far are in [plans/](plans/):
+   - [00](plans/00_viewport_threading_survey.md): what already runs on multiple cores.
+   - [01](plans/01_async_autosave.md): autosave without the freeze.
+   - [02](plans/02_optimization_candidates.md): viewport and render candidates.
+   - [03](plans/03_playback_survey.md): why playback does not hold a stable frame rate, and what to measure.
+   - [04](plans/04_general_survey.md): undo, UI redraw, edit mode, overrides, textures.
 2. Profile the heaviest scenes to choose the first change.
 3. One small, separate patch at a time on `perf`, each with its own toggle and a before/after measurement.
 4. Add-on compatibility test: run typical add-on actions in official Blender and in the fork, compare results.
