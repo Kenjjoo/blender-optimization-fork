@@ -1,0 +1,42 @@
+/* SPDX-FileCopyrightText: 2026 Blender Optimization Fork Authors
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+#pragma once
+
+/** \file
+ * \ingroup bli
+ *
+ * On/off switches for the changes made by the optimization fork.
+ *
+ * Every behavior change of the fork is guarded by one option, so it can be compared against (and
+ * rolled back to) stock behavior without rebuilding. The options are runtime-only: they are never
+ * stored in files or preferences and are not exposed to Python.
+ *
+ * All options are enabled by default. To disable some, set the environment variable
+ * `BLENDER_FORK_DISABLE` before starting Blender, to a comma separated list of option names, or
+ * to `all`:
+ *
+ *   set BLENDER_FORK_DISABLE=autosave_skip_playback
+ *   set BLENDER_FORK_DISABLE=all
+ */
+
+namespace blender::fork {
+
+enum class Option {
+  /** Do not write the auto-save file while animation playback is running. */
+  AutosaveSkipPlayback = 0,
+};
+
+/**
+ * True when the given fork change is active. When false, the code must take exactly the stock
+ * code path.
+ *
+ * Thread-safe, cheap enough to call from hot code paths.
+ */
+bool option_enabled(Option option);
+
+/** Name of the option as used in `BLENDER_FORK_DISABLE`. */
+const char *option_name(Option option);
+
+}  // namespace blender::fork

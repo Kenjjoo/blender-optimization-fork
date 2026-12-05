@@ -67,6 +67,7 @@ set(SRC
   intern/filereader_memory.cc
   intern/filereader_zstd.cc
   intern/fnmatch.cc
+  intern/fork_options.cc
   intern/generic_vector_array.cc
   intern/generic_virtual_array.cc
   intern/generic_virtual_vector_array.cc
@@ -237,6 +238,7 @@ set(SRC
   BLI_fixed_width_int.hh
   BLI_fixed_width_int_str.hh
   BLI_fnmatch.hh
+  BLI_fork_options.hh
   BLI_function_ref.hh
   BLI_generic_array.hh
   BLI_generic_key.hh
