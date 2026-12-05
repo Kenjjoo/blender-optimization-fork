@@ -14,7 +14,11 @@
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
 
+#include <memory>
+#include <optional>
+
 #include "BLI_fork_options.hh"
+#include "BLI_implicit_sharing.hh"
 #include "BLI_array_utils.hh"
 #include "BLI_linklist.hh"
 #include "BLI_math_geom_c.hh"
@@ -191,6 +195,182 @@ static void add_orco_mesh(
   }
 }
 
+/* -------------------------------------------------------------------- */
+/* Fork: cache of undeformed ("orco") coordinates (option `orco_subsurf_cache`).
+ *
+ * When a later modifier asks for undeformed coordinates (particle systems always do), every
+ * constructive modifier is evaluated a second time on an undeformed copy of the mesh, only to
+ * get the positions of that copy. For a Subdivision Surface modifier those positions depend on
+ * the topology, the undeformed positions, the creases and the modifier settings, none of which
+ * change while a character is posed or animated. So the positions are kept on the object and
+ * reused for as long as all of those inputs are the very same arrays and settings.
+ *
+ * Only Subdivision Surface is handled. Any other constructive modifier on the undeformed copy
+ * makes the stack use the stock code. */
+
+namespace fork_orco {
+
+struct KeyArray {
+  const ImplicitSharingInfo *info = nullptr;
+  int64_t version = 0;
+  friend bool operator==(const KeyArray &a, const KeyArray &b) = default;
+};
+
+/** Everything a Subdivision Surface modifier needs to produce positions, besides the mesh. */
+struct StageSignature {
+  int modifier_type = 0;
+  short levels = 0;
+  short render_levels = 0;
+  short quality = 0;
+  short flags = 0;
+  short uv_smooth = 0;
+  short boundary_smooth = 0;
+  short subdiv_type = 0;
+  int scene_mode = 0;
+  short simplify_subsurf = 0;
+  short simplify_subsurf_render = 0;
+  friend bool operator==(const StageSignature &a, const StageSignature &b) = default;
+};
+
+struct Stage {
+  StageSignature signature;
+  /** Positions of the undeformed copy after this modifier. */
+  Array<float3> positions;
+};
+
+struct Key {
+  /* Edge vertices, corner vertices, corner edges, face offsets, vertex creases, edge creases,
+   * undeformed positions. Creases may be absent (null info). */
+  KeyArray arrays[7];
+  int verts_num = 0;
+  int edges_num = 0;
+  int faces_num = 0;
+  int corners_num = 0;
+  int orco_source_verts_num = 0;
+  friend bool operator==(const Key &a, const Key &b) = default;
+};
+
+struct Cache {
+  Key key;
+  Vector<Stage> stages;
+
+  Cache(const Key &key) : key(key)
+  {
+    for (const KeyArray &array : key.arrays) {
+      if (array.info) {
+        array.info->add_weak_user();
+      }
+    }
+  }
+
+  ~Cache()
+  {
+    for (const KeyArray &array : key.arrays) {
+      if (array.info) {
+        array.info->remove_weak_user_and_delete_if_last();
+      }
+    }
+  }
+};
+
+/** \return false when an attribute exists but cannot be identified, so nothing can be cached. */
+static bool key_array_from_attribute(const Mesh &mesh,
+                                     const StringRef name,
+                                     const bool is_required,
+                                     KeyArray &r_array)
+{
+  const bke::GAttributeReader attribute = mesh.attributes().lookup(name);
+  if (!attribute) {
+    r_array = {};
+    return !is_required;
+  }
+  if (attribute.sharing_info == nullptr) {
+    return false;
+  }
+  r_array = {attribute.sharing_info, attribute.sharing_info->version()};
+  return true;
+}
+
+static std::optional<Key> key_for_object(const Object &ob, const Mesh &mesh_input)
+{
+  const Mesh *mesh = id_cast<const Mesh *>(ob.data);
+  if (mesh != &mesh_input) {
+    return std::nullopt;
+  }
+  const Mesh *orco_source = mesh->texcomesh ? mesh->texcomesh : mesh;
+  Key key;
+  if (!key_array_from_attribute(mesh_input, ".edge_verts", true, key.arrays[0]) ||
+      !key_array_from_attribute(mesh_input, ".corner_vert", true, key.arrays[1]) ||
+      !key_array_from_attribute(mesh_input, ".corner_edge", true, key.arrays[2]) ||
+      !key_array_from_attribute(mesh_input, "crease_vert", false, key.arrays[4]) ||
+      !key_array_from_attribute(mesh_input, "crease_edge", false, key.arrays[5]) ||
+      !key_array_from_attribute(*orco_source, "position", true, key.arrays[6]))
+  {
+    return std::nullopt;
+  }
+  const ImplicitSharingInfo *face_offsets_info = mesh_input.runtime->face_offsets_sharing_info;
+  if (face_offsets_info == nullptr) {
+    return std::nullopt;
+  }
+  key.arrays[3] = {face_offsets_info, face_offsets_info->version()};
+  key.verts_num = mesh_input.verts_num;
+  key.edges_num = mesh_input.edges_num;
+  key.faces_num = mesh_input.faces_num;
+  key.corners_num = mesh_input.corners_num;
+  key.orco_source_verts_num = orco_source->verts_num;
+  return key;
+}
+
+/** \return nothing when the modifier is not one whose undeformed result can be cached. */
+static std::optional<StageSignature> stage_signature(const Scene &scene, const ModifierData *md)
+{
+  StageSignature signature;
+  signature.modifier_type = md->type;
+  if (ELEM(md->type,
+           eModifierType_WeightVGEdit,
+           eModifierType_WeightVGMix,
+           eModifierType_WeightVGProximity))
+  {
+    /* These only change vertex weights, never positions, topology or creases. Subdivision
+     * positions do not depend on vertex weights, so the stage keeps the positions as they are.
+     * Other attribute-only modifiers are not accepted: Data Transfer, for example, can change
+     * creases, which do affect subdivision. */
+    return signature;
+  }
+  if (md->type != eModifierType_Subsurf) {
+    return std::nullopt;
+  }
+  const SubsurfModifierData *smd = reinterpret_cast<const SubsurfModifierData *>(md);
+  signature.levels = smd->levels;
+  signature.render_levels = smd->renderLevels;
+  signature.quality = smd->quality;
+  signature.flags = smd->flags;
+  signature.uv_smooth = smd->uv_smooth;
+  signature.boundary_smooth = smd->boundary_smooth;
+  signature.subdiv_type = smd->subdivType;
+  signature.scene_mode = scene.r.mode;
+  signature.simplify_subsurf = scene.r.simplify_subsurf;
+  signature.simplify_subsurf_render = scene.r.simplify_subsurf_render;
+  return signature;
+}
+
+/** Same as #add_orco_mesh with an undeformed mesh, given only that mesh's positions. */
+static void add_orco_positions(Object &ob, Mesh &mesh, const Span<float3> orco_mesh_positions)
+{
+  MutableSpan<float3> layer_orco = orco_coord_layer_ensure(mesh, CD_ORCO);
+  if (orco_mesh_positions.size() == mesh.verts_num) {
+    layer_orco.copy_from(orco_mesh_positions);
+  }
+  else {
+    layer_orco.copy_from(mesh.vert_positions());
+  }
+  if (!layer_orco.is_empty()) {
+    BKE_mesh_orco_verts_transform(id_cast<Mesh *>(ob.data), layer_orco, false);
+  }
+}
+
+}  // namespace fork_orco
+
 /**
  * Modifies the given mesh and geometry set. The mesh is not passed as part of the mesh component
  * in the \a geometry_set input, it is only passed in \a input_mesh and returned in the return
@@ -307,6 +487,38 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
 
   /* Modifier evaluation modes. */
   const bool use_render = (DEG_get_mode(&depsgraph) == DAG_EVAL_RENDER);
+
+  /* Fork: undeformed coordinates cache, see #fork_orco. Either an existing cache is being
+   * matched stage by stage (`fork_orco_hit`), or a new one is being recorded. */
+  std::shared_ptr<const fork_orco::Cache> fork_orco_hit;
+  std::shared_ptr<fork_orco::Cache> fork_orco_new;
+  int fork_orco_stage = 0;
+  struct ForkOrcoReplay {
+    ModifierData *md;
+    CustomData_MeshMasks masks;
+  };
+  Vector<ForkOrcoReplay> fork_orco_replay;
+  if (fork_in_depsgraph_mesh_update && !use_render &&
+      fork::option_enabled(fork::Option::OrcoSubsurfCache))
+  {
+    if (const std::optional<fork_orco::Key> key = fork_orco::key_for_object(ob, mesh_input)) {
+      const std::shared_ptr<const fork_orco::Cache> existing =
+          std::static_pointer_cast<const fork_orco::Cache>(ob.runtime->fork_orco_cache);
+      if (existing && existing->key == *key) {
+        fork_orco_hit = existing;
+      }
+      else {
+        fork_orco_new = std::make_shared<fork_orco::Cache>(*key);
+      }
+    }
+  }
+  /* Positions of the undeformed copy after the last matched stage, when using the cache. */
+  auto fork_orco_cached_positions = [&]() -> const Array<float3> * {
+    if (fork_orco_hit && fork_orco_stage > 0) {
+      return &fork_orco_hit->stages[fork_orco_stage - 1].positions;
+    }
+    return nullptr;
+  };
   const int required_mode = use_render ? eModifierMode_Render : eModifierMode_Realtime;
 
   /* Sculpt can skip certain modifiers. */
@@ -460,12 +672,17 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
     ScopedModifierTimer modifier_timer{*md};
 
     /* Add orco mesh as layer if needed by this modifier. */
-    if (mesh_orco && mti->required_data_mask) {
+    if ((mesh_orco || fork_orco_cached_positions()) && mti->required_data_mask) {
       if (Mesh *mesh = geometry_set.get_mesh_for_write()) {
         CustomData_MeshMasks mask = {0};
         mti->required_data_mask(md, &mask);
         if (mask.vmask & CD_MASK_ORCO) {
-          add_orco_mesh(ob, nullptr, *mesh, mesh_orco, CD_ORCO);
+          if (const Array<float3> *cached_positions = fork_orco_cached_positions()) {
+            fork_orco::add_orco_positions(ob, *mesh, *cached_positions);
+          }
+          else {
+            add_orco_mesh(ob, nullptr, *mesh, mesh_orco, CD_ORCO);
+          }
         }
       }
     }
@@ -547,10 +764,6 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
 
       /* create an orco mesh in parallel */
       if (nextmask.vmask & CD_MASK_ORCO) {
-        if (!mesh_orco) {
-          mesh_orco = create_orco_mesh(ob, mesh_input, nullptr, CD_ORCO);
-        }
-
         nextmask.vmask &= ~CD_MASK_ORCO;
         CustomData_MeshMasks temp_cddata_masks = {0};
         temp_cddata_masks.vmask = CD_MASK_ORIGINDEX;
@@ -562,20 +775,73 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
           mti->required_data_mask(md, &temp_cddata_masks);
         }
         CustomData_MeshMasks_update(&temp_cddata_masks, &nextmask);
-        mesh_set_only_copy(mesh_orco, &temp_cddata_masks);
 
-        ASSERT_IS_VALID_MESH_INPUT(mesh_orco);
-        Mesh *mesh_next = BKE_modifier_modify_mesh(md, &mectx_orco, mesh_orco);
-        ASSERT_IS_VALID_MESH_OUTPUT(mesh_next);
+        /* Fork: when the cached result of this stage is still valid, the undeformed copy does
+         * not have to be evaluated. See #fork_orco. */
+        bool fork_orco_stage_from_cache = false;
+        if (fork_orco_hit) {
+          const std::optional<fork_orco::StageSignature> signature = fork_orco::stage_signature(
+              scene, md);
+          if (signature && fork_orco_stage < fork_orco_hit->stages.size() &&
+              fork_orco_hit->stages[fork_orco_stage].signature == *signature)
+          {
+            fork_orco_replay.append({md, temp_cddata_masks});
+            fork_orco_stage++;
+            fork_orco_stage_from_cache = true;
+          }
+          else {
+            /* The stack differs from the cached one. Build the undeformed copy the way the stock
+             * code would have by now, and continue with the stock code. */
+            BLI_assert(mesh_orco == nullptr);
+            mesh_orco = create_orco_mesh(ob, mesh_input, nullptr, CD_ORCO);
+            for (const ForkOrcoReplay &replay : fork_orco_replay) {
+              CustomData_MeshMasks replay_masks = replay.masks;
+              mesh_set_only_copy(mesh_orco, &replay_masks);
+              Mesh *mesh_next = BKE_modifier_modify_mesh(replay.md, &mectx_orco, mesh_orco);
+              if (mesh_next) {
+                if (mesh_orco != mesh_next) {
+                  BKE_id_free(nullptr, mesh_orco);
+                }
+                mesh_orco = mesh_next;
+              }
+            }
+            fork_orco_hit.reset();
+            fork_orco_stage = 0;
+            ob.runtime->fork_orco_cache.reset();
+          }
+        }
 
-        if (mesh_next) {
-          /* if the modifier returned a new mesh, release the old one */
-          if (mesh_orco != mesh_next) {
-            BLI_assert(mesh_orco != &mesh_input);
-            BKE_id_free(nullptr, mesh_orco);
+        if (!fork_orco_stage_from_cache) {
+          if (!mesh_orco) {
+            mesh_orco = create_orco_mesh(ob, mesh_input, nullptr, CD_ORCO);
+          }
+          mesh_set_only_copy(mesh_orco, &temp_cddata_masks);
+
+          ASSERT_IS_VALID_MESH_INPUT(mesh_orco);
+          Mesh *mesh_next = BKE_modifier_modify_mesh(md, &mectx_orco, mesh_orco);
+          ASSERT_IS_VALID_MESH_OUTPUT(mesh_next);
+
+          if (mesh_next) {
+            /* if the modifier returned a new mesh, release the old one */
+            if (mesh_orco != mesh_next) {
+              BLI_assert(mesh_orco != &mesh_input);
+              BKE_id_free(nullptr, mesh_orco);
+            }
+
+            mesh_orco = mesh_next;
           }
 
-          mesh_orco = mesh_next;
+          if (fork_orco_new) {
+            /* Fork: record this stage for the next evaluation. */
+            const std::optional<fork_orco::StageSignature> signature =
+                fork_orco::stage_signature(scene, md);
+            if (signature && mesh_next) {
+              fork_orco_new->stages.append({*signature, Array<float3>(mesh_orco->vert_positions())});
+            }
+            else {
+              fork_orco_new.reset();
+            }
+          }
         }
       }
 
@@ -635,7 +901,13 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
     /* No need in ORCO layer if the mesh was not deformed or modified: undeformed mesh in this case
      * matches input mesh. */
     if (geometry_set.get_mesh() != &mesh_input) {
-      add_orco_mesh(ob, nullptr, *geometry_set.get_mesh_for_write(), mesh_orco, CD_ORCO);
+      if (const Array<float3> *cached_positions = fork_orco_cached_positions()) {
+        fork_orco::add_orco_positions(
+            ob, *geometry_set.get_mesh_for_write(), *cached_positions);
+      }
+      else {
+        add_orco_mesh(ob, nullptr, *geometry_set.get_mesh_for_write(), mesh_orco, CD_ORCO);
+      }
     }
 
     if (geometry_set.has<GeometryComponentEditData>()) {
@@ -646,6 +918,11 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
         add_orco_mesh(ob, nullptr, *mesh_deform.get_for_write(), nullptr, CD_ORCO);
       }
     }
+  }
+
+  /* Fork: keep the recorded undeformed positions for the next evaluation. */
+  if (fork_orco_new && !fork_orco_new->stages.is_empty()) {
+    ob.runtime->fork_orco_cache = fork_orco_new;
   }
 
   if (mesh_orco) {

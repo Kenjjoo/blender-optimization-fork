@@ -38,6 +38,8 @@ enum class Option {
   ShapeKeysSingleParallelLoop = 5,
   /** Temporary evaluated mesh copies share the custom properties of their source. */
   EvalMeshShareIdProps = 6,
+  /** Reuse the undeformed coordinates a Subdivision Surface modifier produces for later modifiers. */
+  OrcoSubsurfCache = 7,
 };
 
 /**

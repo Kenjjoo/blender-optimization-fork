@@ -140,6 +140,13 @@ struct ObjectRuntime {
   /* The Depsgraph::update_count when this object was last updated. */
   uint64_t last_update_transform = 0;
   uint64_t last_update_geometry = 0;
+
+  /**
+   * Fork (option `orco_subsurf_cache`): undeformed coordinates produced by the modifier stack
+   * in the last evaluation, reused while their inputs are unchanged. The type is private to
+   * `mesh_data_update.cc`.
+   */
+  std::shared_ptr<void> fork_orco_cache;
   uint64_t last_update_shading = 0;
 
   /* Runtime data used by mesh painting modes (Sculpt, Vertex, Weight). */

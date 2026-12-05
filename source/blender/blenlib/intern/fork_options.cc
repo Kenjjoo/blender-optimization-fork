@@ -23,6 +23,7 @@ static const char *option_names[] = {
     "corrective_smooth_threaded",
     "shape_keys_single_parallel_loop",
     "eval_mesh_share_idprops",
+    "orco_subsurf_cache",
 };
 
 const char *option_name(const Option option)
