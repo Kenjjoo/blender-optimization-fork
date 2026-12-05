@@ -1,7 +1,7 @@
-Blender Flow
-============
+Flow Engine
+===========
 
-**Blender Flow** is a performance-focused fork of [Blender](https://www.blender.org) 5.3 for heavy character
+**Flow Engine** is a performance-focused fork of [Blender](https://www.blender.org) 5.3 for heavy character
 scenes. The aim is smooth viewport playback, without changing what Blender produces.
 
 > [!NOTE]
