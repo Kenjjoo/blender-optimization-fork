@@ -738,5 +738,18 @@ runs with several fork runs and lists any line stock does not reproduce.
 Hair about 18 ms (measured, entry 17 has the breakdown). The rest is Subdivision, the rig and
 the other modifiers; that split has not been measured again after this change.
 
-Not yet checked: viewport playback with this option (all measurements above are background
-evaluation).
+### Viewport playback
+
+`fork/tests/play_hair_file.py` on "Ashe", on an invisible desktop: the file has no animation, so
+twelve bones are keyframed in memory; one 3D viewport of 4229×1263 in Solid shading, "Play
+Every Frame", 25 seconds, no add-ons. The file's frame rate is 30 fps.
+
+| | Evaluate | Draw | Frame to frame | Frame rate |
+|---|---|---|---|---|
+| All fork options off (stock behaviour) | 91.5 ms | 7.1 ms | 99.5 ms | 9.9 fps |
+| All on except `subdiv_reuse_structure` | 41.6 ms | 7.1 ms | 49.7 ms | 19.8 fps |
+| All on | 27.1 ms | 6.7 ms | 34.9 ms | 28.2 fps |
+
+The background figures carry over to the viewport, and the hair character now plays above
+24 fps. Not compared here: the picture itself (the evaluated values were compared in the tests
+above, not screenshots).

@@ -60,7 +60,7 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 | Subdivision on the CPU: recompute vertices on several threads | **Done** |
 | Subdivision on the CPU: keep the unchanged structure between updates | **Done** |
 
-Real hair model, one pose update: 88.5 → about 30 ms so far. Work log entries 15 to 18 have
+Real hair model, one pose update: 88.5 → about 30 ms so far; viewport playback 9.9 → 28.2 fps. Work log entries 15 to 18 have
 the step by step timings; the remaining small items above are each around 1 ms or less there.
 
 ## Later

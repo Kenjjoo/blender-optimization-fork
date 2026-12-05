@@ -24,6 +24,7 @@ Character with particle hair after a Subdivision modifier:
 | | Official 5.3 | This fork |
 |---|---|---|
 | Time for one pose update | 88.5 ms | about 30 ms |
+| Viewport playback | 9.9 fps | 28.2 fps |
 | Result (every vertex and hair strand) | – | identical |
 
 What it changes
