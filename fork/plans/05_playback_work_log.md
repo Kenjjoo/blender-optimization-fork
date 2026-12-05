@@ -152,3 +152,110 @@ Driven values (evaluated and original) hash identically in all three.
 - Limits: applies to Geometry Nodes modifiers only. Not checked: node groups used by the
   compositor or by "Deform Curves on Surface" style setups in real hair files; the logic is the
   same but real files should be compared once.
+
+## Entry 7: frame timing log (diagnostic, `BLENDER_FORK_FRAME_LOG`)
+
+- Purpose: survey items T1 (frame pacing) and B10 (GPU buffers rebuilt every frame) are large
+  changes. Before building either, measure where a playback frame's time goes.
+- Change: `blenlib/BLI_fork_frame_log.hh` and `intern/fork_frame_log.cc`. When the environment
+  variable `BLENDER_FORK_FRAME_LOG` is set to a file path, time-stamped events are written:
+  playback step begin and end of evaluation (`editors/screen/screen_ops.cc`), and for each
+  window draw: begin, image acquired, drawn, presented (`windowmanager/intern/wm_draw.cc`).
+  With the variable unset the calls do nothing. No behaviour change, so there is no option name.
+- `fork/tests/analyze_frame_log.py` turns the log into: evaluate, acquire, draw, present and
+  frame-to-frame interval (median, 95th percentile, max), the effective frame rate and jitter.
+- How to use: see the header of `analyze_frame_log.py`.
+- Test note: a **hidden** window still draws and presents; a **minimized** one does not
+  (`wm_draw.cc` skips minimized windows). All viewport measurements below use a hidden window
+  started with `--no-window-focus`. A hidden window may be treated differently by the display
+  system and by GPU selection than a visible one, so these numbers should be confirmed once
+  with a normal visible window.
+
+### Synthetic viewport measurements (`fork/tests/test_viewport_playback.py`)
+
+150k-vertex grid skinned to two bones, Solid shading, 24 fps, "Play Every Frame".
+
+| Case | Evaluate | Draw | Wait for image | Frame rate reached |
+|---|---|---|---|---|
+| Empty factory scene (reference) | 0.02 ms | 0.8 ms | 0.0 ms | 24.0 fps |
+| One bone moving, overlays on | 0.5 ms | 30 ms | 23–36 ms | 14–17 fps |
+| One bone moving, overlays off | 0.5 ms | 2.6 ms | 50 ms | 17 fps |
+| Constant keys, `skip_constant_animation` off (stock behaviour) | 0.5 ms | 29 ms | 50 ms | 12.8 fps |
+| Constant keys, `skip_constant_animation` on | 0.01 ms | 0.7 ms | 0.0 ms | 24.2 fps |
+
+What this shows:
+
+- For one dense deforming mesh, computing the frame is cheap and almost all of the time is on
+  the drawing side: rebuilding the mesh's GPU buffers each frame and waiting for the GPU.
+- With overlays off the measured draw time drops, but the wait for the next image grows by
+  about the same amount, so the total does not improve. The work moves, it does not disappear.
+- Entry 4's change is worth much more in a viewport than its background benchmark showed: a
+  character whose animation is constant goes from 12.8 fps to a steady 24 fps, because a
+  skipped evaluation also skips the buffer rebuild.
+- Frame pacing itself is fine when frames are cheap: 41.63 ms median interval, 0.4 ms standard
+  deviation on the empty scene.
+
+### Real scene measurements
+
+File: a production scene supplied by the user, opened read-only (never saved; its checksum and
+modification date were verified unchanged afterwards). Opened with `--enable-autoexec`.
+
+Scene statistics (`fork/tests/bench_real_scene.py`): 284 objects, 217 meshes, 10 armatures,
+1,259 pose bones, 17,468 shape keys, 40,518 drivers (none need Python), 2.9 million vertices,
+24 fps, sync mode "Play Every Frame", 5 frame-change handlers from add-ons. Modifiers: 90
+Armature, 31 Subdivision Surface, 16 Corrective Smooth, 10 Surface Deform, 6 Cloth,
+3 Displace, 1 Collision, 1 Mesh Deform, 1 Decimate.
+
+**Same result as stock.** Fingerprint of all object matrices, pose bone matrices and deformed
+vertex positions (2.9 million vertices) on 6 frames, two runs each: identical for the stock
+build, the fork with every option disabled, and the fork with every option enabled.
+
+**Evaluation time per frame** (background mode, 48 frames, median; two runs each):
+
+| Build | Run 1 | Run 2 |
+|---|---|---|
+| Stock | 40.3 ms | 32.6 ms |
+| Fork, all options off | 42.3 ms | 32.4 ms |
+| Fork, all options on | 37.1 ms | 32.9 ms |
+
+Run-to-run variation is larger than any difference between the builds. **The fork's changes
+so far do not make this scene measurably faster.** None of them matches what this scene does:
+its Actions are not constant, it has no Geometry Nodes modifiers, and its drivers are not in
+the pattern the un-share change targets.
+
+**Where the 32 ms go** (`fork/tests/bench_real_scene_breakdown.py`: switch one kind of thing
+off in memory and measure the difference):
+
+| Part | Cost per frame | Share |
+|---|---|---|
+| Corrective Smooth (16 modifiers) | 13.9 ms | 43% |
+| All other modifiers together (117) | about 1 ms | 3% |
+| Drivers (40,518) | 2.9 ms | 9% |
+| Shape keys (17,466) | 1.6 ms | 5% |
+| Everything else: animation, 1,259 bones, constraints, object updates, add-on handlers | 12.8 ms | 40% |
+
+**Viewport playback** (`fork/tests/play_real_scene.py`, hidden window, the file's own layout
+with three 3D viewports in Solid shading, 30 s, fork with all options on):
+
+| Step | Median | 95% |
+|---|---|---|
+| Evaluate | 34.5 ms | 44.4 ms |
+| Draw | 24.1 ms | 30.8 ms |
+| Wait for image | 0.0 ms | 0.0 ms |
+| Present | 0.02 ms | 0.04 ms |
+| Frame-to-frame interval | 59.5 ms | 78.6 ms |
+
+Frame rate reached: 15.9 fps of 24. A frame needs about 59 ms and has 41.7 ms.
+
+### Conclusions for the next steps
+
+1. **Corrective Smooth is the first target** (survey B1). It is single-threaded and costs
+   13.9 ms of the 32 ms evaluation on this scene. Making it use the cores, with identical
+   results, is the largest single gain available here.
+2. **Drawing is the second** (survey B10 and the number of open 3D viewports): 24 ms per
+   frame. Reusing GPU buffers needs design work; closing or collapsing extra 3D viewports
+   during playback is free.
+3. **Frame pacing (T1) is not this scene's problem.** Waiting and presenting take almost no
+   time; the frames are simply too expensive. Not implemented, and no longer a priority.
+4. The remaining 12.8 ms ("everything else") needs a finer breakdown before choosing a target:
+   bones and constraints, the five add-on frame-change handlers, and per-update overhead.

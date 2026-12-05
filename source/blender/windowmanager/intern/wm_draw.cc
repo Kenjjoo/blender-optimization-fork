@@ -23,6 +23,7 @@
 
 #include "MEM_guardedalloc.h"
 
+#include "BLI_fork_frame_log.hh"
 #include "BLI_listbase.hh"
 #include "BLI_math_matrix_c.hh"
 #include "BLI_math_vector_c.hh"
@@ -1743,15 +1744,20 @@ void wm_draw_update(bContext *C)
       PRF_frame_mark_start("Window Drawing"_ustr);
       /* Sets context window+screen. */
       wm_window_make_drawable(wm, &win);
+      /* Fork: diagnostic frame log, no effect unless enabled. */
+      fork::frame_log("draw_begin", win.winid);
       wm_window_swap_buffer_acquire(&win);
+      fork::frame_log("draw_acquired", win.winid);
 
       /* Notifiers for screen redraw. */
       ED_screen_ensure_updated(C, wm, &win);
 
       wm_draw_window(C, &win);
       wm_draw_update_clear_window(C, &win);
+      fork::frame_log("draw_drawn", win.winid);
 
       wm_window_swap_buffer_release(&win);
+      fork::frame_log("draw_presented", win.winid);
       PRF_frame_mark_end("Window Drawing"_ustr);
     }
   }

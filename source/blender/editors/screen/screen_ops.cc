@@ -15,6 +15,7 @@
 #include "MEM_guardedalloc.h"
 
 #include "BLI_build_config.hh"
+#include "BLI_fork_frame_log.hh"
 #include "BLI_listbase.hh"
 #include "BLI_math_rotation_c.hh"
 #include "BLI_math_vector_c.hh"
@@ -6738,7 +6739,10 @@ static wmOperatorStatus screen_animation_step_invoke(bContext *C,
 
   /* Since we follow draw-flags, we can't send notifier but tag regions ourselves. */
   if (depsgraph != nullptr) {
+    /* Fork: diagnostic frame log, no effect unless enabled. */
+    fork::frame_log("step_begin", scene->r.cfra);
     ED_update_for_newframe(bmain, depsgraph);
+    fork::frame_log("step_evaluated", scene->r.cfra);
 
     /* Updating the frame, and invoking the frame pre/post hooks, can result in the current timer
      * being removed. For example, calling `screen.animation_cancel` inside `frame_change_post`. */
