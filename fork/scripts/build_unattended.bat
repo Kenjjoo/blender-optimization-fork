@@ -24,7 +24,7 @@ echo [%date% %time%] libraries ready >> "%STATUS%"
 
 echo ==== Building ====
 echo [%date% %time%] building >> "%STATUS%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "cmd /c make.bat 2>&1 | Tee-Object -FilePath '%LOG%'"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "cmd /c '%SRC%\make.bat' 2>&1 | Tee-Object -FilePath '%LOG%'"
 
 dir /b /s "%ROOT%\build_windows_*\bin\Release\blender.exe" >nul 2>&1
 if errorlevel 1 goto fail

@@ -7,7 +7,7 @@ echo First build takes a while; later builds only recompile what changed.
 echo.
 pushd "%SRC%" || goto fail
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "cmd /c make.bat 2>&1 | Tee-Object -FilePath '%LOG%'"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "cmd /c '%SRC%\make.bat' 2>&1 | Tee-Object -FilePath '%LOG%'"
 popd
 
 echo.
