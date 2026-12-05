@@ -26,4 +26,13 @@ struct Node;
  */
 bool deg_fork_time_tag_can_be_skipped(const Node *node);
 
+struct Depsgraph;
+
+/**
+ * Diagnostic: when the environment variable `BLENDER_FORK_CRITICAL_PATH` is set to a file path
+ * and Blender runs with `--debug-depsgraph-time`, append the longest chain of dependent
+ * operations of the evaluation that just finished to that file.
+ */
+void deg_fork_debug_critical_path(Depsgraph *graph);
+
 }  // namespace blender::deg

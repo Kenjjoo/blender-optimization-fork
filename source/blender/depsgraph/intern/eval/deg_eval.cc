@@ -16,6 +16,8 @@
 #include "BLI_function_ref.hh"
 #include "BLI_gsqueue.hh"
 #include "BLI_task_c.hh"
+#include "intern/eval/deg_eval_fork.hh"
+#include "BLI_fork_frame_log.hh"
 #include "BLI_time.hh"
 
 #include "BKE_global.hh"
@@ -452,6 +454,7 @@ void deg_evaluate_on_refresh(Depsgraph *graph)
 
   /* Prepare all nodes for evaluation. */
   initialize_execution(&state, graph);
+  fork::frame_log("deg_eval_initialized");
 
   /* Evaluation happens in several incremental steps:
    *
@@ -473,6 +476,7 @@ void deg_evaluate_on_refresh(Depsgraph *graph)
   TaskPool *task_pool = deg_evaluate_task_pool_create(&state);
 
   evaluate_graph_threaded_stage(&state, task_pool, EvaluationStage::COPY_ON_EVAL);
+  fork::frame_log("deg_eval_stage_copy");
 
   if (graph->has_animated_visibility || graph->need_update_nodes_visibility) {
     /* Update pending parents including only the ones which are affecting operations which are
@@ -490,18 +494,22 @@ void deg_evaluate_on_refresh(Depsgraph *graph)
      * related nodes and those are fully evaluated by now. */
     state.need_update_pending_parents = true;
   }
+  fork::frame_log("deg_eval_stage_visibility");
 
   evaluate_graph_threaded_stage(&state, task_pool, EvaluationStage::THREADED_EVALUATION);
+  fork::frame_log("deg_eval_stage_threaded");
 
   BLI_task_pool_free(task_pool);
 
   evaluate_graph_single_threaded_if_needed(&state);
+  fork::frame_log("deg_eval_stage_single");
 
   /* Finalize statistics gathering. This is because we only gather single
    * operation timing here, without aggregating anything to avoid any extra
    * synchronization. */
   if (state.do_stats) {
     deg_eval_stats_aggregate(graph);
+    deg_fork_debug_critical_path(graph);
   }
 
   /* Clear any uncleared tags. */

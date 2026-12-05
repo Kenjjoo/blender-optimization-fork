@@ -36,6 +36,22 @@ def measure():
 
 baseline = measure()
 baseline_again = measure()
+
+# Add-on frame-change handlers (removed in memory only).
+handlers_pre = list(bpy.app.handlers.frame_change_pre)
+handlers_post = list(bpy.app.handlers.frame_change_post)
+out.append("handlers pre=%s post=%s" % (
+    [getattr(h, "__module__", "?") + "." + getattr(h, "__name__", "?") for h in handlers_pre],
+    [getattr(h, "__module__", "?") + "." + getattr(h, "__name__", "?") for h in handlers_post]))
+bpy.app.handlers.frame_change_pre.clear()
+bpy.app.handlers.frame_change_post.clear()
+no_handlers = measure()
+out.append("without frame-change handlers median_ms=%.2f  saves=%.2f" % (
+    no_handlers, min(baseline, baseline_again) - no_handlers))
+for h in handlers_pre:
+    bpy.app.handlers.frame_change_pre.append(h)
+for h in handlers_post:
+    bpy.app.handlers.frame_change_post.append(h)
 out.append("baseline median_ms=%.2f (repeat %.2f)" % (baseline, baseline_again))
 baseline = min(baseline, baseline_again)
 
@@ -93,7 +109,30 @@ for key in bpy.data.shape_keys:
 no_keys = measure()
 out.append("... and with %d shape keys muted median_ms=%.2f  shape_keys_save=%.2f" % (
     len(keys_muted), no_keys, no_drivers - no_keys))
-out.append("remaining (animation, rigs, constraints, object updates) median_ms=%.2f" % no_keys)
+# Additionally mute all bone and object constraints.
+constraints = []
+for ob in scene.objects:
+    for con in ob.constraints:
+        if not con.mute:
+            con.mute = True
+            constraints.append(con)
+    if ob.pose:
+        for pbone in ob.pose.bones:
+            for con in pbone.constraints:
+                if not con.mute:
+                    con.mute = True
+                    constraints.append(con)
+no_constraints = measure()
+out.append("... and with %d constraints muted median_ms=%.2f  constraints_save=%.2f" % (
+    len(constraints), no_constraints, no_keys - no_constraints))
+
+# Additionally remove the frame-change handlers.
+bpy.app.handlers.frame_change_pre.clear()
+bpy.app.handlers.frame_change_post.clear()
+bare = measure()
+out.append("... and without frame-change handlers median_ms=%.2f  handlers_save=%.2f" % (
+    bare, no_constraints - bare))
+out.append("remaining (animation curves, bones, object updates, per-update overhead) median_ms=%.2f" % bare)
 
 with open(result_path, "w") as f:
     f.write("\n".join(out) + "\n")

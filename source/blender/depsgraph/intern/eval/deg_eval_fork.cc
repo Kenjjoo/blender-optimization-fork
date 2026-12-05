@@ -170,3 +170,139 @@ bool deg_fork_time_tag_can_be_skipped(const Node *node)
 }
 
 }  // namespace blender::deg
+
+/* -------------------------------------------------------------------- */
+/* Diagnostic: critical path of the last evaluation. */
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+#include "BLI_map.hh"
+#include "BLI_vector.hh"
+
+#include "intern/depsgraph.hh"
+
+namespace blender::deg {
+
+void deg_fork_debug_critical_path(Depsgraph *graph)
+{
+  static const char *path = std::getenv("BLENDER_FORK_CRITICAL_PATH");
+  if (path == nullptr || path[0] == '\0') {
+    return;
+  }
+
+  /* Longest path through the operations by evaluation time: the earliest time the evaluation
+   * could finish with an unlimited number of threads and no scheduling overhead. */
+  Map<const OperationNode *, int> pending;
+  Map<const OperationNode *, double> finish;
+  Map<const OperationNode *, const OperationNode *> previous;
+  Vector<const OperationNode *> queue;
+  double total_time = 0.0;
+  int evaluated_num = 0;
+  for (const OperationNode *node : graph->operations) {
+    pending.add_new(node, 0);
+    total_time += node->stats.current_time;
+    evaluated_num += (node->stats.current_time > 0.0) ? 1 : 0;
+  }
+  if (evaluated_num < 100) {
+    /* Not a full evaluation, skip. */
+    return;
+  }
+  for (const OperationNode *node : graph->operations) {
+    for (const Relation *rel : node->outlinks) {
+      if ((rel->flag & RELATION_FLAG_CYCLIC) || rel->to->type != NodeType::OPERATION) {
+        continue;
+      }
+      pending.lookup(static_cast<const OperationNode *>(rel->to))++;
+    }
+  }
+  for (const OperationNode *node : graph->operations) {
+    if (pending.lookup(node) == 0) {
+      queue.append(node);
+    }
+    finish.add_new(node, 0.0);
+    previous.add_new(node, nullptr);
+  }
+  const OperationNode *last = nullptr;
+  double last_finish = -1.0;
+  for (int64_t i = 0; i < queue.size(); i++) {
+    const OperationNode *node = queue[i];
+    const double node_finish = finish.lookup(node) + node->stats.current_time;
+    finish.lookup(node) = node_finish;
+    if (node_finish > last_finish) {
+      last_finish = node_finish;
+      last = node;
+    }
+    for (const Relation *rel : node->outlinks) {
+      if ((rel->flag & RELATION_FLAG_CYCLIC) || rel->to->type != NodeType::OPERATION) {
+        continue;
+      }
+      const OperationNode *child = static_cast<const OperationNode *>(rel->to);
+      if (node_finish > finish.lookup(child)) {
+        finish.lookup(child) = node_finish;
+        previous.lookup(child) = node;
+      }
+      if (--pending.lookup(child) == 0) {
+        queue.append(child);
+      }
+    }
+  }
+
+  /* Walk the path back and group it by data-block and component. */
+  struct Segment {
+    std::string label;
+    double time = 0.0;
+    int count = 0;
+  };
+  Vector<Segment> segments;
+  int path_ops = 0;
+  int path_ops_timed = 0;
+  for (const OperationNode *node = last; node != nullptr; node = previous.lookup(node)) {
+    const ComponentNode *component = node->owner;
+    const std::string label = std::string(component->owner->id_orig->name) + " / " +
+                              component->identifier();
+    if (segments.is_empty() || segments.last().label != label) {
+      segments.append({label, 0.0, 0});
+    }
+    segments.last().time += node->stats.current_time;
+    segments.last().count++;
+    path_ops++;
+    path_ops_timed += (node->stats.current_time > 0.0) ? 1 : 0;
+  }
+
+  FILE *file = fopen(path, "a");
+  if (file == nullptr) {
+    return;
+  }
+  fprintf(file,
+          "PASS operations=%d evaluated=%d summed_time_ms=%.3f critical_path_ms=%.3f "
+          "path_operations=%d path_operations_timed=%d\n",
+          int(graph->operations.size()),
+          evaluated_num,
+          total_time * 1000.0,
+          last_finish * 1000.0,
+          path_ops,
+          path_ops_timed);
+  for (int64_t i = segments.size() - 1; i >= 0; i--) {
+    const Segment &segment = segments[i];
+    if (segment.time * 1000.0 >= 0.02 || segment.count >= 20) {
+      fprintf(file, "  %8.3f ms  x%-5d %s\n", segment.time * 1000.0, segment.count,
+              segment.label.c_str());
+    }
+  }
+  /* The slowest single operations overall. */
+  Vector<const OperationNode *> slowest(graph->operations.as_span());
+  std::sort(slowest.begin(), slowest.end(), [](const OperationNode *a, const OperationNode *b) {
+    return a->stats.current_time > b->stats.current_time;
+  });
+  fprintf(file, "  SLOWEST\n");
+  for (int i = 0; i < std::min<int>(25, int(slowest.size())); i++) {
+    fprintf(file, "  %8.3f ms  %s / %s\n", slowest[i]->stats.current_time * 1000.0,
+            slowest[i]->owner->owner->id_orig->name, slowest[i]->identifier().c_str());
+  }
+  fclose(file);
+}
+
+}  // namespace blender::deg

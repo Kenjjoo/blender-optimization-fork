@@ -8,6 +8,8 @@
  * Evaluation engine entry-points for Depsgraph Engine.
  */
 
+#include "BLI_fork_frame_log.hh"
+
 #include "BKE_scene.hh"
 
 #include "DNA_scene_types.h"
@@ -37,11 +39,14 @@ static void deg_flush_updates_and_refresh(deg::Depsgraph *deg_graph,
     BKE_scene_frame_set(deg_graph->scene_cow, deg_graph->frame);
   }
 
+  fork::frame_log("deg_begin");
   deg::graph_tag_ids_for_visible_update(deg_graph);
   deg::deg_graph_flush_updates(deg_graph);
+  fork::frame_log("deg_flushed");
   BLI_assert(deg_graph->sync_writeback_callbacks.is_empty());
   deg_graph->sync_writeback = sync_writeback;
   deg::deg_evaluate_on_refresh(deg_graph);
+  fork::frame_log("deg_evaluated");
 
   if ((deg_graph->sync_writeback == DEG_EVALUATE_SYNC_WRITEBACK_YES) && deg_graph->is_active) {
     for (std::function<void()> &fn : deg_graph->sync_writeback_callbacks) {

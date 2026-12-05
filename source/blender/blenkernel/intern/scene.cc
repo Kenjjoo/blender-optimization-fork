@@ -41,6 +41,7 @@
 #include "DNA_windowmanager_types.h"
 #include "DNA_world_types.h"
 
+#include "BLI_fork_frame_log.hh"
 #include "BLI_function_ref.hh"
 #include "BLI_listbase.hh"
 #include "BLI_math_base_c.hh"
@@ -2881,7 +2882,9 @@ void BKE_scene_graph_update_for_newframe_ex(Depsgraph *depsgraph, const bool cle
   bool used_multiple_passes = false;
 
   /* Keep this first. */
+  fork::frame_log("frame_begin");
   BKE_callback_exec_id(bmain, &scene->id, BKE_CB_EVT_FRAME_CHANGE_PRE);
+  fork::frame_log("frame_pre_handlers_done");
 
   /* Cannot limit this to the currently evaluated scene/view layer, as the depsgraph may have
    * dependencies on others, see e.g. #158225, which pulls in another scene. */
@@ -2889,6 +2892,7 @@ void BKE_scene_graph_update_for_newframe_ex(Depsgraph *depsgraph, const bool cle
    * itself to gather all 'known' scenes, and ensure that their viewlayers / collections
    * hierarchies are in sync. */
   BKE_main_view_layers_synced_ensure(bmain);
+  fork::frame_log("frame_view_layers_synced");
 
   for (int pass = 0; pass < 2; pass++) {
     /* Update animated image textures for particles, modifiers, gpu, etc,
@@ -2909,8 +2913,10 @@ void BKE_scene_graph_update_for_newframe_ex(Depsgraph *depsgraph, const bool cle
     else {
       DEG_evaluate_on_refresh(depsgraph, DEG_EVALUATE_SYNC_WRITEBACK_YES);
     }
+    fork::frame_log("frame_pass_evaluated", pass);
     /* Update sound system animation. */
     BKE_scene_update_sound(depsgraph, bmain);
+    fork::frame_log("frame_sound_updated", pass);
 
     /* Notify editors and python about recalc. */
     if (pass == 0) {
@@ -2920,6 +2926,7 @@ void BKE_scene_graph_update_for_newframe_ex(Depsgraph *depsgraph, const bool cle
        * DEG_editors_update() doesn't access freed memory of possibly removed ID. */
       DEG_graph_relations_update(depsgraph);
     }
+    fork::frame_log("frame_post_handlers_done", pass);
 
     /* If user callback did not tag anything for update we can skip second iteration.
      * Otherwise we update scene once again, but without running callbacks to bring
@@ -2941,6 +2948,7 @@ void BKE_scene_graph_update_for_newframe_ex(Depsgraph *depsgraph, const bool cle
 
   const bool is_time_update = true;
   DEG_editors_update(depsgraph, is_time_update);
+  fork::frame_log("frame_editors_updated");
 
   /* Clear recalc flags, can be skipped for example renderers that will read these
    * and clear the flags later. */
