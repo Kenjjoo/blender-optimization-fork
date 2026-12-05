@@ -44,6 +44,8 @@ enum class Option {
   SubdivThreadedRefine = 8,
   /** Consecutive particle systems of one object reuse the emitter's legacy face data. */
   ParticleShareTessfaces = 9,
+  /** CPU subdivision reuses the previous result's structure when only positions changed. */
+  SubdivReuseStructure = 10,
 };
 
 /**

@@ -38,8 +38,11 @@ def build(kind):
                 a = y * 12 + x
                 faces.append((a, a + 1, a + 2, a + 14, a + 26, a + 25, a + 24, a + 12))
                 faces.append((a + 1, a + 13, a + 12))
-        verts += [(5.0, 0.0, 0.0), (5.5, 0.2, 0.1), (6.0, 0.0, 0.3), (9.0, 9.0, 9.0)]
-        mesh.from_pydata(verts, [(144, 145), (145, 146)], faces)
+        # Two loose edges that do not touch, and one loose vertex. (Loose edges that share a
+        # vertex are left out: the stock build computes that vertex from two threads at once and
+        # its result is not reproducible.)
+        verts += [(5.0, 0.0, 0.0), (5.5, 0.2, 0.1), (6.0, 0.0, 0.3), (6.5, 0.3, 0.2), (9.0, 9.0, 9.0)]
+        mesh.from_pydata(verts, [(144, 145), (146, 147)], faces)
         mesh.update()
         ob_new = bpy.data.objects.new("Mixed", mesh)
         scene.collection.objects.link(ob_new)
@@ -101,10 +104,6 @@ configs.append(dict(levels=3, creases=True, use_creases=False))
 
 for kind in ("grid", "monkey", "cube", "torus", "mixed"):
     for index, config in enumerate(configs):
-        if kind == "mixed" and config.get("use_creases") is False:
-            # Left out: for this mesh with creases present but ignored, the stock build itself
-            # gives a different result on each run, so an exact comparison is not possible.
-            continue
         scene, ob = build(kind)
         config = dict(config)
         if config.pop("creases", False):

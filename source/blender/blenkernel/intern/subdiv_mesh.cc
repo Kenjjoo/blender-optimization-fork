@@ -13,6 +13,7 @@
 
 #include "BLI_array.hh"
 #include "BLI_array_utils.hh"
+#include "BLI_fork_options.hh"
 #include "BLI_listbase_iterator.hh"
 #include "BLI_math_vector.hh"
 #include "BLI_math_vector_c.hh"
@@ -20,9 +21,11 @@
 
 #include "BKE_attribute.hh"
 #include "BKE_attribute_math.hh"
+#include "BKE_attribute_storage.hh"
 #include "BKE_customdata.hh"
 #include "BKE_deform.hh"
 #include "BKE_key.hh"
+#include "BKE_lib_id.hh"
 #include "BKE_mesh.hh"
 #include "BKE_mesh_mapping.hh"
 #include "BKE_subdiv.hh"
@@ -121,6 +124,9 @@ struct SubdivMeshContext {
   Array<int> vert_to_edge_offsets;
   Array<int> vert_to_edge_indices;
   GroupedSpan<int> vert_to_edge_map;
+
+  /* Fork: when set, the result is a copy of this mesh and only positions are computed. */
+  const Mesh *fork_cached_result = nullptr;
 };
 
 static void subdiv_mesh_ctx_cache_uv_layers(SubdivMeshContext *ctx)
@@ -1452,6 +1458,348 @@ static void setup_foreach_callbacks(const SubdivMeshContext *subdiv_context,
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Fork: reuse of the previous result's structure
+ *
+ * Option `subdiv_reuse_structure`.
+ *
+ * During animation the mesh given to the Subdivision Surface modifier usually differs from the
+ * one of the previous update only in its vertex positions. Everything in the subdivided mesh
+ * other than its vertex positions (faces, edges, UV maps, vertex groups, other attributes) is
+ * then the same as last time, but is computed again on every update.
+ *
+ * The #Subdiv descriptor keeps a reference to the previous input and result. When the new input
+ * equals the previous one in everything but positions, the result is a copy of the previous
+ * result (sharing its arrays) with newly evaluated positions. The comparison is exact: array
+ * contents must be equal bit for bit, with a shortcut when both meshes share the same array.
+ * Anything not understood by the comparison makes it fail, and then the stock code runs.
+ * \{ */
+
+namespace fork_to_mesh {
+
+struct Cache {
+  /** Copy of the coarse mesh the cache is valid for (shares its arrays). */
+  Mesh *key = nullptr;
+  /** Copy of the result made from #key, set once the same input was seen twice in a row. */
+  Mesh *result = nullptr;
+  ToMeshSettings settings;
+
+  ~Cache()
+  {
+    if (this->key) {
+      BKE_id_free(nullptr, this->key);
+    }
+    if (this->result) {
+      BKE_id_free(nullptr, this->result);
+    }
+  }
+};
+
+static bool strings_equal(const char *a, const char *b)
+{
+  if (a == nullptr || b == nullptr) {
+    return a == b;
+  }
+  return STREQ(a, b);
+}
+
+static bool deform_verts_equal(const MDeformVert *a, const MDeformVert *b, const int num)
+{
+  for (int i = 0; i < num; i++) {
+    if (a[i].totweight != b[i].totweight || a[i].flag != b[i].flag) {
+      return false;
+    }
+    if (a[i].totweight != 0 && a[i].dw != b[i].dw &&
+        memcmp(a[i].dw, b[i].dw, sizeof(MDeformWeight) * size_t(a[i].totweight)) != 0)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * \param skip_values_of: a layer type whose values are not compared, because the caller
+ * computes the corresponding result layer again.
+ */
+static bool custom_data_equal(const CustomData &a,
+                              const CustomData &b,
+                              const int totelem,
+                              const eCustomDataType skip_values_of = CD_NUMTYPES)
+{
+  if (a.totlayer != b.totlayer) {
+    return false;
+  }
+  for (int i = 0; i < a.totlayer; i++) {
+    const CustomDataLayer &layer_a = a.layers[i];
+    const CustomDataLayer &layer_b = b.layers[i];
+    if (layer_a.type != layer_b.type || layer_a.flag != layer_b.flag ||
+        layer_a.active != layer_b.active || layer_a.active_rnd != layer_b.active_rnd ||
+        !STREQ(layer_a.name, layer_b.name))
+    {
+      return false;
+    }
+    if (layer_a.data == layer_b.data) {
+      continue;
+    }
+    if (layer_a.data == nullptr || layer_b.data == nullptr) {
+      return false;
+    }
+    if (layer_a.type == skip_values_of) {
+      continue;
+    }
+    switch (eCustomDataType(layer_a.type)) {
+      case CD_MDEFORMVERT:
+        if (!deform_verts_equal(static_cast<const MDeformVert *>(layer_a.data),
+                                static_cast<const MDeformVert *>(layer_b.data),
+                                totelem))
+        {
+          return false;
+        }
+        break;
+      case CD_ORIGINDEX:
+      case CD_ORCO:
+      case CD_CLOTH_ORCO:
+      case CD_ORIGSPACE_MLOOP:
+        if (memcmp(layer_a.data,
+                   layer_b.data,
+                   size_t(CustomData_sizeof(eCustomDataType(layer_a.type))) * size_t(totelem)) !=
+            0)
+        {
+          return false;
+        }
+        break;
+      default:
+        /* Not known to be comparable byte by byte. */
+        return false;
+    }
+  }
+  return true;
+}
+
+static bool attributes_equal_except_position(const Mesh &a, const Mesh &b)
+{
+  const bke::AttributeStorage &storage_a = a.attribute_storage.wrap();
+  const bke::AttributeStorage &storage_b = b.attribute_storage.wrap();
+  if (storage_a.count() != storage_b.count()) {
+    return false;
+  }
+  for (int i = 0; i < storage_a.count(); i++) {
+    const bke::Attribute &attr_a = storage_a.at_index(i);
+    const bke::Attribute &attr_b = storage_b.at_index(i);
+    if (attr_a.name() != attr_b.name() || attr_a.domain() != attr_b.domain() ||
+        attr_a.data_type() != attr_b.data_type() ||
+        attr_a.data().index() != attr_b.data().index())
+    {
+      return false;
+    }
+    if (attr_a.domain() == AttrDomain::Point && attr_a.name() == "position") {
+      continue;
+    }
+    if (attr_a.data_type() == bke::AttrType::String) {
+      return false;
+    }
+    const CPPType &type = bke::attribute_type_to_cpp_type(attr_a.data_type());
+    if (const auto *array_a = std::get_if<bke::Attribute::ArrayData>(&attr_a.data())) {
+      const auto &array_b = std::get<bke::Attribute::ArrayData>(attr_b.data());
+      if (array_a->size != array_b.size) {
+        return false;
+      }
+      if (array_a->data != array_b.data &&
+          memcmp(array_a->data, array_b.data, size_t(type.size) * size_t(array_a->size)) != 0)
+      {
+        return false;
+      }
+    }
+    else {
+      const auto &single_a = std::get<bke::Attribute::SingleData>(attr_a.data());
+      const auto &single_b = std::get<bke::Attribute::SingleData>(attr_b.data());
+      if (single_a.value != single_b.value &&
+          memcmp(single_a.value, single_b.value, size_t(type.size)) != 0)
+      {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * True when the meshes are equal in everything #subdiv_to_mesh reads, except positions and the
+ * values of the #CD_ORIGSPACE_MLOOP layer.
+ */
+static bool coarse_equal_except_positions(const Mesh &a, const Mesh &b)
+{
+  if (a.verts_num != b.verts_num || a.edges_num != b.edges_num || a.faces_num != b.faces_num ||
+      a.corners_num != b.corners_num)
+  {
+    return false;
+  }
+  /* Everything #BKE_mesh_copy_parameters_for_eval takes from the coarse mesh. */
+  if (!STREQ(a.id.name, b.id.name) || a.editflag != b.editflag || a.flag != b.flag ||
+      a.remesh_voxel_size != b.remesh_voxel_size ||
+      a.remesh_voxel_adaptivity != b.remesh_voxel_adaptivity || a.remesh_mode != b.remesh_mode ||
+      a.symmetry != b.symmetry || a.face_sets_color_seed != b.face_sets_color_seed ||
+      a.face_sets_color_default != b.face_sets_color_default ||
+      a.texspace_flag != b.texspace_flag ||
+      !equals_v3v3(a.texspace_location, b.texspace_location) ||
+      !equals_v3v3(a.texspace_size, b.texspace_size) ||
+      a.vertex_group_active_index != b.vertex_group_active_index ||
+      a.attributes_active_index != b.attributes_active_index || a.totcol != b.totcol ||
+      a.runtime->edit_mesh != b.runtime->edit_mesh)
+  {
+    return false;
+  }
+  if (!strings_equal(a.active_color_attribute, b.active_color_attribute) ||
+      !strings_equal(a.default_color_attribute, b.default_color_attribute) ||
+      !strings_equal(a.active_uv_map_attribute, b.active_uv_map_attribute) ||
+      !strings_equal(a.default_uv_map_attribute, b.default_uv_map_attribute) ||
+      !strings_equal(a.stencil_uv_map_attribute, b.stencil_uv_map_attribute) ||
+      !strings_equal(a.clone_uv_map_attribute, b.clone_uv_map_attribute))
+  {
+    return false;
+  }
+  for (int i = 0; i < a.totcol; i++) {
+    if (a.mat[i] != b.mat[i]) {
+      return false;
+    }
+  }
+  {
+    const bDeformGroup *group_a = a.vertex_group_names.first();
+    const bDeformGroup *group_b = b.vertex_group_names.first();
+    for (; group_a && group_b; group_a = group_a->next, group_b = group_b->next) {
+      if (!STREQ(group_a->name, group_b->name) || group_a->flag != group_b->flag) {
+        return false;
+      }
+    }
+    if (group_a || group_b) {
+      return false;
+    }
+  }
+  if (a.face_offset_indices != b.face_offset_indices) {
+    if (a.face_offset_indices == nullptr || b.face_offset_indices == nullptr ||
+        memcmp(a.face_offset_indices,
+               b.face_offset_indices,
+               sizeof(int) * size_t(a.faces_num + 1)) != 0)
+    {
+      return false;
+    }
+  }
+  return custom_data_equal(a.vert_data, b.vert_data, a.verts_num) &&
+         custom_data_equal(a.edge_data, b.edge_data, a.edges_num) &&
+         custom_data_equal(a.face_data, b.face_data, a.faces_num) &&
+         /* The original-space layer depends on the positions; it is computed again. */
+         custom_data_equal(a.corner_data, b.corner_data, a.corners_num, CD_ORIGSPACE_MLOOP) &&
+         attributes_equal_except_position(a, b);
+}
+
+/** Whether the cache may be used for this evaluation at all. */
+static bool supported(const Subdiv &subdiv, const Mesh &coarse_mesh)
+{
+  if (!fork::option_enabled(fork::Option::SubdivReuseStructure)) {
+    return false;
+  }
+  if (subdiv.displacement_evaluator != nullptr) {
+    return false;
+  }
+  /* Custom normals are passed in this layer and depend on the positions. */
+  if (CustomData_has_layer(&coarse_mesh.corner_data, CD_NORMAL)) {
+    return false;
+  }
+  return coarse_mesh.faces_num != 0;
+}
+
+static bool settings_equal(const ToMeshSettings &a, const ToMeshSettings &b)
+{
+  return a.resolution == b.resolution && a.use_optimal_display == b.use_optimal_display;
+}
+
+/** Remember the input and, when the same input was seen before, the result. */
+static void update(Subdiv &subdiv,
+                   const ToMeshSettings &settings,
+                   const Mesh &coarse_mesh,
+                   const Mesh &result,
+                   const bool key_matches)
+{
+  std::shared_ptr<Cache> cache = std::static_pointer_cast<Cache>(subdiv.fork_to_mesh_cache);
+  if (key_matches && cache) {
+    BLI_assert(cache->result == nullptr);
+    Mesh *copy = BKE_mesh_copy_for_eval(result);
+    if (copy->vert_data.totlayer == result.vert_data.totlayer &&
+        copy->edge_data.totlayer == result.edge_data.totlayer &&
+        copy->face_data.totlayer == result.face_data.totlayer &&
+        copy->corner_data.totlayer == result.corner_data.totlayer)
+    {
+      cache->result = copy;
+    }
+    else {
+      /* The copy dropped a layer, so it is not a faithful stand-in for the result. */
+      BKE_id_free(nullptr, copy);
+    }
+    return;
+  }
+  cache = std::make_shared<Cache>();
+  cache->key = BKE_mesh_copy_for_eval(coarse_mesh);
+  cache->settings = settings;
+  subdiv.fork_to_mesh_cache = cache;
+}
+
+static bool topology_info_positions_only(const ForeachContext *foreach_context,
+                                         const int num_vertices,
+                                         const int num_edges,
+                                         const int num_loops,
+                                         const int num_faces,
+                                         const Span<int> /*subdiv_face_offset*/)
+{
+  SubdivMeshContext *ctx = static_cast<SubdivMeshContext *>(foreach_context->user_data);
+  const Mesh &cached = *ctx->fork_cached_result;
+  if (cached.verts_num != num_vertices || cached.edges_num != num_edges ||
+      cached.corners_num != num_loops || cached.faces_num != num_faces)
+  {
+    return false;
+  }
+  const Mesh &coarse_mesh = *ctx->coarse_mesh;
+  const float2 *coarse_origspace = static_cast<const float2 *>(
+      CustomData_get_layer(&coarse_mesh.corner_data, CD_ORIGSPACE_MLOOP));
+  if (coarse_origspace && !CustomData_has_layer(&cached.corner_data, CD_ORIGSPACE_MLOOP)) {
+    return false;
+  }
+  ctx->subdiv_mesh = BKE_mesh_copy_for_eval(cached);
+  ctx->subdiv_positions = ctx->subdiv_mesh->vert_positions_for_write();
+  if (coarse_origspace) {
+    ctx->coarse_CD_ORIGSPACE_MLOOP = {coarse_origspace, coarse_mesh.corners_num};
+    ctx->subdiv_CD_ORIGSPACE_MLOOP = {
+        static_cast<float2 *>(CustomData_get_layer_for_write(
+            &ctx->subdiv_mesh->corner_data, CD_ORIGSPACE_MLOOP, num_loops)),
+        num_loops};
+  }
+  ctx->subdiv_face_dot_tags = Array<bool>(num_vertices, false);
+  return true;
+}
+
+/** Corner callback for the positions-only case: just the original-space layer. */
+static void loop_origspace_only(const ForeachContext *foreach_context,
+                                void *tls_v,
+                                const int /*ptex_face_index*/,
+                                const float u,
+                                const float v,
+                                const int /*coarse_loop_index*/,
+                                const int coarse_face_index,
+                                const int coarse_corner,
+                                const int subdiv_loop_index,
+                                const int /*subdiv_vert_index*/,
+                                const int /*subdiv_edge_index*/)
+{
+  SubdivMeshContext *ctx = static_cast<SubdivMeshContext *>(foreach_context->user_data);
+  SubdivMeshTLS *tls = static_cast<SubdivMeshTLS *>(tls_v);
+  subdiv_mesh_ensure_loop_interpolation(ctx, tls, coarse_face_index, coarse_corner);
+  subdiv_interpolate_corner_data(ctx, subdiv_loop_index, tls->loop_interpolation, u, v);
+}
+
+}  // namespace fork_to_mesh
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Public entry point
  * \{ */
 
@@ -1490,17 +1838,64 @@ Mesh *subdiv_to_mesh(Subdiv *subdiv, const ToMeshSettings *settings, const Mesh 
 
   subdiv_context.subdiv = subdiv;
   subdiv_context.have_displacement = (subdiv->displacement_evaluator != nullptr);
+
+  /* Fork: see the "reuse of the previous result's structure" section above. */
+  const bool fork_supported = fork_to_mesh::supported(*subdiv, *coarse_mesh);
+  bool fork_key_matches = false;
+  if (fork_supported) {
+    const std::shared_ptr<fork_to_mesh::Cache> cache =
+        std::static_pointer_cast<fork_to_mesh::Cache>(subdiv->fork_to_mesh_cache);
+    if (cache && cache->key && fork_to_mesh::settings_equal(cache->settings, *settings) &&
+        fork_to_mesh::coarse_equal_except_positions(*coarse_mesh, *cache->key))
+    {
+      fork_key_matches = true;
+      subdiv_context.fork_cached_result = cache->result;
+    }
+  }
+  else if (subdiv->fork_to_mesh_cache) {
+    subdiv->fork_to_mesh_cache.reset();
+  }
+
   /* Multi-threaded traversal/evaluation. */
   stats_begin(&subdiv->stats, SUBDIV_STATS_SUBDIV_TO_MESH_GEOMETRY);
   ForeachContext foreach_context;
-  setup_foreach_callbacks(&subdiv_context, &foreach_context);
   SubdivMeshTLS tls{};
-  foreach_context.user_data = &subdiv_context;
-  foreach_context.user_data_tls_size = sizeof(SubdivMeshTLS);
-  foreach_context.user_data_tls = &tls;
-  foreach_subdiv_geometry(subdiv, &foreach_context, settings, coarse_mesh);
+  if (subdiv_context.fork_cached_result) {
+    /* Only the vertex callbacks, and the corner callback when there is an original-space layer.
+     * With no attribute arrays set up in the context they compute nothing else. */
+    setup_foreach_callbacks(&subdiv_context, &foreach_context);
+    foreach_context.topology_info = fork_to_mesh::topology_info_positions_only;
+    foreach_context.edge = nullptr;
+    foreach_context.loop = CustomData_has_layer(&coarse_mesh->corner_data, CD_ORIGSPACE_MLOOP) ?
+                               fork_to_mesh::loop_origspace_only :
+                               nullptr;
+    foreach_context.faces = nullptr;
+    foreach_context.user_data = &subdiv_context;
+    foreach_context.user_data_tls_size = sizeof(SubdivMeshTLS);
+    foreach_context.user_data_tls = &tls;
+    if (!foreach_subdiv_geometry(subdiv, &foreach_context, settings, coarse_mesh)) {
+      /* The cached result does not fit. Forget it and run the stock code below. */
+      BLI_assert(subdiv_context.subdiv_mesh == nullptr);
+      subdiv_context.fork_cached_result = nullptr;
+      subdiv->fork_to_mesh_cache.reset();
+      fork_key_matches = false;
+      tls = SubdivMeshTLS{};
+    }
+  }
+  if (subdiv_context.fork_cached_result == nullptr) {
+    setup_foreach_callbacks(&subdiv_context, &foreach_context);
+    foreach_context.user_data = &subdiv_context;
+    foreach_context.user_data_tls_size = sizeof(SubdivMeshTLS);
+    foreach_context.user_data_tls = &tls;
+    foreach_subdiv_geometry(subdiv, &foreach_context, settings, coarse_mesh);
+  }
   stats_end(&subdiv->stats, SUBDIV_STATS_SUBDIV_TO_MESH_GEOMETRY);
   Mesh *result = subdiv_context.subdiv_mesh;
+  const bool fork_positions_only = subdiv_context.fork_cached_result != nullptr;
+  if (fork_positions_only) {
+    /* The copy may carry caches that depend on the positions. */
+    result->tag_positions_changed();
+  }
 
   /* NOTE: Using normals from the limit surface gives different results than Blender's vertex
    * normal calculation. Since vertex normals are supposed to be a consistent cache, don't bother
@@ -1510,7 +1905,11 @@ Mesh *subdiv_to_mesh(Subdiv *subdiv, const ToMeshSettings *settings, const Mesh 
   result->runtime->subsurf_face_dot_tags = BitVector<>(subdiv_context.subdiv_face_dot_tags);
 
   /* Move the optimal display edge array to the final bit vector. */
-  if (!subdiv_context.subdiv_display_edges.is_empty()) {
+  if (fork_positions_only) {
+    result->runtime->subsurf_optimal_display_edges =
+        subdiv_context.fork_cached_result->runtime->subsurf_optimal_display_edges;
+  }
+  else if (!subdiv_context.subdiv_display_edges.is_empty()) {
     result->runtime->subsurf_optimal_display_edges = BitVector<>(
         subdiv_context.subdiv_display_edges);
   }
@@ -1544,12 +1943,18 @@ Mesh *subdiv_to_mesh(Subdiv *subdiv, const ToMeshSettings *settings, const Mesh 
     attr.finish();
   }
 
-  bke::MutableAttributeAccessor attributes = result->attributes_for_write();
-  for (const StringRef name : {"skin_modifier_root", "skin_modifier_loose"}) {
-    bke::SpanAttributeWriter<bool> attr = attributes.lookup_for_write_span<bool>(name);
-    if (attr && attr.domain == AttrDomain::Point) {
-      attr.span.drop_front(coarse_mesh->verts_num).fill(false);
-      attr.finish();
+  /* Fork: with positions only, these attributes already hold the values set below. */
+  if (!fork_positions_only) {
+    bke::MutableAttributeAccessor attributes = result->attributes_for_write();
+    for (const StringRef name : {"skin_modifier_root", "skin_modifier_loose"}) {
+      bke::SpanAttributeWriter<bool> attr = attributes.lookup_for_write_span<bool>(name);
+      if (attr && attr.domain == AttrDomain::Point) {
+        attr.span.drop_front(coarse_mesh->verts_num).fill(false);
+        attr.finish();
+      }
+    }
+    if (fork_supported) {
+      fork_to_mesh::update(*subdiv, *settings, *coarse_mesh, *result, fork_key_matches);
     }
   }
 

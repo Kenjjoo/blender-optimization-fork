@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "BKE_attribute_math.hh"
 #include "BKE_mesh.hh"
 
@@ -213,6 +215,9 @@ struct Subdiv {
      */
     Array<int> face_ptex_offset;
   } cache_;
+
+  /** Fork (option `subdiv_reuse_structure`): see `fork_to_mesh` in `subdiv_mesh.cc`. */
+  std::shared_ptr<void> fork_to_mesh_cache;
 };
 
 /* -------------------------------------------------------------------- */

@@ -26,6 +26,7 @@ static const char *option_names[] = {
     "orco_subsurf_cache",
     "subdiv_threaded_refine",
     "particle_share_tessfaces",
+    "subdiv_reuse_structure",
 };
 
 const char *option_name(const Option option)
