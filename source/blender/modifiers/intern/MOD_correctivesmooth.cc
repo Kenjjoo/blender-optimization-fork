@@ -779,28 +779,23 @@ static void smooth_verts_threaded(CorrectiveSmoothModifierData *csmd,
   }
 
   uint iterations = uint(csmd->repeat);
+  /* Small chunks, so that meshes with a few thousand vertices still use many threads. */
+  const int64_t grain_size = 512;
 
   if (csmd->smooth_type == MOD_CORRECTIVESMOOTH_SMOOTH_LENGTH_WEIGHT) {
     /* See #smooth_iter__length_weight. */
     const float eps = FLT_EPSILON * 10.0f;
     const float lambda = csmd->lambda * 2.0f;
-    Array<float3> edge_dirs(edges.size());
-    Array<float> edge_dists(edges.size());
+    /* Every iteration reads the positions of the previous one and writes into the other buffer,
+     * so a single parallel loop per iteration is enough. The direction and length of an edge are
+     * computed once for each of its two vertices, from the same values with the same operations
+     * as the stock code computes them once per edge. */
+    Array<float3> buffer(verts_num, NoInitialization());
+    MutableSpan<float3> src = vertexCos;
+    MutableSpan<float3> dst = buffer;
 
     while (iterations--) {
-      threading::parallel_for(edges.index_range(), 4096, [&](const IndexRange range) {
-        for (const int64_t i : range) {
-          float edge_dir[3];
-          float edge_dist;
-          sub_v3_v3v3(edge_dir, vertexCos[edges[i][1]], vertexCos[edges[i][0]]);
-          edge_dist = len_v3(edge_dir);
-          /* weight by distance */
-          mul_v3_fl(edge_dir, edge_dist);
-          copy_v3_v3(edge_dirs[i], edge_dir);
-          edge_dists[i] = edge_dist;
-        }
-      });
-      threading::parallel_for(verts_range, 2048, [&](const IndexRange range) {
+      threading::parallel_for(verts_range, grain_size, [&](const IndexRange range) {
         for (const int64_t i : range) {
           float delta[3] = {0.0f, 0.0f, 0.0f};
           float edge_length_sum = 0.0f;
@@ -808,34 +803,48 @@ static void smooth_verts_threaded(CorrectiveSmoothModifierData *csmd,
           const int items_end = vert_edge_offsets[i + 1];
           for (int item_i = items_start; item_i < items_end; item_i++) {
             const int item = vert_edge_items[item_i];
-            const int edge = item >> 1;
+            const int2 &edge = edges[item >> 1];
+            float edge_dir[3];
+            float edge_dist;
+            sub_v3_v3v3(edge_dir, src[edge[1]], src[edge[0]]);
+            edge_dist = len_v3(edge_dir);
+            /* weight by distance */
+            mul_v3_fl(edge_dir, edge_dist);
             if ((item & 1) == 0) {
-              add_v3_v3(delta, edge_dirs[edge]);
+              add_v3_v3(delta, edge_dir);
             }
             else {
-              sub_v3_v3(delta, edge_dirs[edge]);
+              sub_v3_v3(delta, edge_dir);
             }
-            edge_length_sum += edge_dists[edge];
+            edge_length_sum += edge_dist;
           }
           const float vertex_edge_count = float(items_end - items_start);
           const float div = edge_length_sum * vertex_edge_count;
+          float co[3];
+          copy_v3_v3(co, src[i]);
           if (div > eps) {
             if (smooth_weights == nullptr) {
-              madd_v3_v3fl(vertexCos[i], delta, lambda / div);
+              madd_v3_v3fl(co, delta, lambda / div);
             }
             else {
               const float lambda_w = lambda * smooth_weights[i];
-              madd_v3_v3fl(vertexCos[i], delta, lambda_w / div);
+              madd_v3_v3fl(co, delta, lambda_w / div);
             }
           }
+          copy_v3_v3(dst[i], co);
         }
+      });
+      std::swap(src, dst);
+    }
+    if (src.data() != vertexCos.data()) {
+      threading::parallel_for(verts_range, 8192, [&](const IndexRange range) {
+        vertexCos.slice(range).copy_from(src.slice(range));
       });
     }
   }
   else {
     /* See #smooth_iter__simple. */
     const float lambda = csmd->lambda;
-    Array<float3> edge_dirs(edges.size());
     Array<float> vertex_edge_count_div(verts_num);
 
     threading::parallel_for(verts_range, 4096, [&](const IndexRange range) {
@@ -851,27 +860,39 @@ static void smooth_verts_threaded(CorrectiveSmoothModifierData *csmd,
       }
     });
 
+    /* See the comment in the length-weighted branch above. */
+    Array<float3> buffer(verts_num, NoInitialization());
+    MutableSpan<float3> src = vertexCos;
+    MutableSpan<float3> dst = buffer;
+
     while (iterations--) {
-      threading::parallel_for(edges.index_range(), 4096, [&](const IndexRange range) {
-        for (const int64_t i : range) {
-          sub_v3_v3v3(edge_dirs[i], vertexCos[edges[i][1]], vertexCos[edges[i][0]]);
-        }
-      });
-      threading::parallel_for(verts_range, 2048, [&](const IndexRange range) {
+      threading::parallel_for(verts_range, grain_size, [&](const IndexRange range) {
         for (const int64_t i : range) {
           float delta[3] = {0.0f, 0.0f, 0.0f};
           const int items_end = vert_edge_offsets[i + 1];
           for (int item_i = vert_edge_offsets[i]; item_i < items_end; item_i++) {
             const int item = vert_edge_items[item_i];
+            const int2 &edge = edges[item >> 1];
+            float edge_dir[3];
+            sub_v3_v3v3(edge_dir, src[edge[1]], src[edge[0]]);
             if ((item & 1) == 0) {
-              add_v3_v3(delta, edge_dirs[item >> 1]);
+              add_v3_v3(delta, edge_dir);
             }
             else {
-              sub_v3_v3(delta, edge_dirs[item >> 1]);
+              sub_v3_v3(delta, edge_dir);
             }
           }
-          madd_v3_v3fl(vertexCos[i], delta, vertex_edge_count_div[i]);
+          float co[3];
+          copy_v3_v3(co, src[i]);
+          madd_v3_v3fl(co, delta, vertex_edge_count_div[i]);
+          copy_v3_v3(dst[i], co);
         }
+      });
+      std::swap(src, dst);
+    }
+    if (src.data() != vertexCos.data()) {
+      threading::parallel_for(verts_range, 8192, [&](const IndexRange range) {
+        vertexCos.slice(range).copy_from(src.slice(range));
       });
     }
   }

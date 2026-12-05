@@ -28,6 +28,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "cmd /c '%SRC%\make.bat' 
 
 call "%~dp0fork_config.bat"
 if not defined EXE goto fail
+rem An older blender.exe may still exist after a failed build, so also look for compiler,
+rem linker and CMake errors in the log.
+powershell -NoProfile -Command "if (Select-String -Path '%LOG%' -Pattern ' error [A-Z]+[0-9]+:|CMake Error|fatal error' -Quiet) { exit 1 } else { exit 0 }"
+if errorlevel 1 goto fail
 echo [%date% %time%] BUILD OK >> "%STATUS%"
 echo.
 echo BUILD OK. Run 04_run_build.bat to start it.
