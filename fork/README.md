@@ -47,6 +47,27 @@ merges from the official release branch stay conflict-free.
 3. One small, separate patch at a time on `perf`, each with its own toggle and a before/after measurement.
 4. Add-on compatibility test: run typical add-on actions in official Blender and in the fork, compare results.
 
+## Fork changes and how to roll them back
+
+| Option name | What it changes | Plan |
+|---|---|---|
+| `autosave_skip_playback` | Autosave waits until animation playback stops (at most one extra autosave interval). | [03](plans/03_playback_survey.md) T8 |
+
+Three ways back to stock behaviour, from quickest to most thorough:
+
+1. **Switch a change off without rebuilding.** Set the environment variable
+   `BLENDER_FORK_DISABLE` before starting Blender, to a comma separated list of option names
+   or to `all`. With an option disabled the code takes exactly the stock path.
+   Example: `set BLENDER_FORK_DISABLE=all` then start `blender.exe` from the same prompt.
+2. **Run the stock build.** A copy of the unmodified build is kept outside the build folder, in
+   `..\builds\stock_5.3.1_d76c863\blender.exe`. Rebuilding the fork never touches it.
+3. **Remove a change from the source.** Every change is its own commit on `perf`, so
+   `git revert <commit>` removes one and leaves the others. The tag `fork-stock-baseline` marks
+   the last commit with no Blender code changes.
+
+The options are runtime-only (`source/blender/blenlib/BLI_fork_options.hh`): never saved in
+files or preferences, not visible to Python.
+
 ## Repository layout
 
 | Remote | URL | Use |

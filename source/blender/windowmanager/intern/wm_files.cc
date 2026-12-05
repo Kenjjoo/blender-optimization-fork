@@ -45,6 +45,7 @@
 #include "BLI_string_utf8.hh"
 #include "BLI_system.hh"
 #include "BLI_threads.hh"
+#include "BLI_fork_options.hh"
 #include "BLI_time.hh"
 #include "BLI_timer.hh"
 #include "BLI_utildefines.hh"
@@ -2490,6 +2491,26 @@ void wm_autosave_timer(Main *bmain, wmWindowManager *wm, wmTimer * /*wt*/)
         }
       }
     }
+  }
+
+  /* Fork: writing the auto-save file blocks the main thread, which shows as a hitch in the middle
+   * of animation playback. Postpone it until playback stops. To keep the safety auto-save gives,
+   * the delay is limited to one extra auto-save interval, after which the file is written
+   * regardless. */
+  if (fork::option_enabled(fork::Option::AutosaveSkipPlayback)) {
+    static double postponed_since = 0.0;
+    if (ED_screen_animation_playing(wm) != nullptr) {
+      const double now = BLI_time_now_seconds();
+      if (postponed_since == 0.0) {
+        postponed_since = now;
+      }
+      if (now - postponed_since < U.savetime * 60.0) {
+        /* Check again soon, without waking up the main loop often during playback. */
+        wm_autosave_timer_begin_ex(wm, 1.0);
+        return;
+      }
+    }
+    postponed_since = 0.0;
   }
 
   wm->autosave_scheduled = false;
