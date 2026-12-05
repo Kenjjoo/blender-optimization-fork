@@ -29,7 +29,7 @@ merges from the official release branch stay conflict-free.
 ## Candidate changes (to be chosen after profiling)
 
 1. Async autosave: write in the background, no freeze.
-2. Faster shape-key mixing: multithreaded, skip zero-weight keys, identical results.
+2. Shape-key mixing: already multithreaded in 5.3. Remaining idea: skip vertices a key does not move.
 3. Lighter display while transforming.
 4. GPU armature deformation for posing dense rigs, with a CPU fallback for everything that reads the mesh.
 5. Built-in hitch profiler.
@@ -37,6 +37,7 @@ merges from the official release branch stay conflict-free.
 ## Workflow
 
 1. Build stock 5.3 from this repository (baseline). See [SETUP_GUIDE.md](SETUP_GUIDE.md).
+   Findings so far are in [plans/](plans/).
 2. Profile the heaviest scenes to choose the first change.
 3. One small, separate patch at a time on `perf`, each with its own toggle and a before/after measurement.
 4. Add-on compatibility test: run typical add-on actions in official Blender and in the fork, compare results.
