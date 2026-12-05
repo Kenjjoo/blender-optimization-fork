@@ -562,13 +562,14 @@ does not run on the CPU.
 ### Tests
 
 `fork/tests/test_subdiv_identity.py`: 5 meshes (grid, monkey, cube, torus, a mesh with n-gons,
-triangles and loose edges) × 17 subdivision settings, each evaluated twice. 168 results, the
-same for stock (two runs) and fork (two runs). `test_orco_cache.py` and
+triangles and loose edges) × 17 subdivision settings, each evaluated twice. The results are the
+same for stock and fork. `test_orco_cache.py` and
 `test_deform_identity.py` also still match stock.
 
-One case is left out of the test: the mixed mesh with creases present but switched off in the
-modifier. The **stock** build gives a different result there on each run, so there is nothing
-exact to compare against. This is a stock behaviour, not caused by the fork.
+One case was left out of the test at first, because the **stock** build gave a different
+result for it between runs. Entry 18 found the reason (two loose edges sharing a vertex in the
+test mesh, which stock computes from two threads at once). The test mesh was changed and the
+case is included again: 170 results, all reproducible.
 
 ### Tried and dropped: running small hair systems without worker tasks
 
@@ -659,3 +660,80 @@ edited, shape key, steady frames. Identical for stock (two runs), fork on and fo
   Subdivision reused its unchanged structure between updates (faces, edges, UV layout), this
   cost and most of Subdivision's own 17 ms could be avoided together. That is now the most
   valuable next step for this model.
+
+## Entry 18: Subdivision keeps its unchanged structure between updates (`subdiv_reuse_structure`)
+
+### Why
+
+After entry 16, building the subdivided mesh was the largest cost left on "Ashe" (about
+17 ms). During animation the mesh that reaches the Subdivision modifier differs from the
+previous update only in its vertex positions. Everything else in the result (faces, edges, UV
+maps, vertex groups, colours, other attributes) comes out the same every time, but was
+computed again on every update. Some of that work also ran on a single thread.
+
+Running Subdivision on the graphics card instead was considered and rejected: the part a
+graphics card can do was already down to 1 to 2 ms after entry 16, the result would have to be
+copied back for the hair, and the values would no longer match stock exactly.
+
+### The change
+
+The subdivision data that Blender already keeps per modifier now also remembers the previous
+input mesh and, once the same input was seen twice in a row, the previous result.
+
+- If the new input equals the remembered one in everything except vertex positions, the
+  result is a copy of the remembered result (sharing its arrays, so nearly free) and only the
+  positions are evaluated.
+- "Equals" is exact: every array must match bit for bit, with a shortcut when both meshes
+  share the same array. Settings, vertex-group names, materials and attribute names are
+  compared too.
+- One layer needs care: the per-corner "original space" data that particle hair requests
+  depends on positions, so it is evaluated again together with the positions. Without this
+  the reuse never took effect on the hair model (found by tracing which comparison failed).
+- Custom normals, displacement (Multires) and any data type the comparison does not know make
+  it fall back to the stock code.
+
+Code: `blenkernel/intern/subdiv_mesh.cc` (namespace `fork_to_mesh`), one field on `Subdiv`.
+
+### Results
+
+| "Ashe", one pose update | Time |
+|---|---|
+| Stock 5.3.1 | about 89 ms |
+| Fork, this option off | about 42 ms |
+| Fork, this option on | about 30 ms |
+
+Three runs each: 41.6, 42.8, 44.2 ms off; 29.5, 29.6, 30.5 ms on. Values identical to stock.
+
+Production scene: no measurable difference (18.5 to 20.4 ms on, 19.3 to 19.9 ms off), results
+identical. Its Subdivision modifiers are mostly last in the stack and do not run on the CPU.
+
+### Tests
+
+`fork/tests/test_subdiv_reuse.py`: three meshes (monkey, grid, a mesh with n-gons, triangles,
+loose edges and a loose vertex), each animated with a shape key so positions change every
+frame. 33 kinds of change, one at a time, each followed by several frames: UVs edited, UV map
+added and removed, weights edited, group removed and renamed, colours, point, face and edge
+attributes, material indices and materials, smooth flags, creases added and edited, level, UV
+smoothing, boundary smoothing, simple subdivision, optimal display, limit surface, a weight
+modifier and a face-changing modifier before the Subdivision, two Subdivisions, base mesh
+edited, hide and show. After every evaluation the whole evaluated mesh is hashed (positions,
+edges, faces, UVs, vertex groups, colours, materials, attributes). 404 results, identical for
+stock (four runs), fork on (two runs) and fork off.
+
+Also still identical to stock: `test_subdiv_identity.py`, `test_orco_cache.py`,
+`test_particle_share_tessfaces.py`, `test_deform_identity.py`.
+
+### A stock behaviour found on the way
+
+On a mesh where two loose edges share a vertex, stock Blender computes that vertex from two
+threads at once, and now and then one evaluation gives a different result. This made single
+lines of the tests differ between two runs of the same stock build. The test meshes now use
+loose edges that do not touch, and all results are reproducible. Two Subdivision modifiers in
+a row on a mesh with triangles or n-gons are also not reproducible in stock; that step is
+only run on the all-quad mesh. `fork/tests/compare_result_lines.py` compares several stock
+runs with several fork runs and lists any line stock does not reproduce.
+
+### What is left on "Ashe" (about 30 ms)
+
+Hair about 18 ms (entry 17 has the breakdown), Subdivision about 5 ms, rig and other
+modifiers the rest.

@@ -56,11 +56,11 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 | Positions-only redraw: keep UVs, colours and strand layout on the GPU | Medium |
 | Cache the undeformed second mesh so Subdivision runs once | **Done** (Mask not covered) |
 | Share the face conversion between systems in a row | **Done** (small gain) |
-| Keep the face conversion between updates | Medium, needs the Subdivision item below |
+| Keep the face conversion between updates | Medium, possible now that Subdivision keeps its structure |
 | Subdivision on the CPU: recompute vertices on several threads | **Done** |
-| Subdivision on the CPU: keep the unchanged structure between updates | Medium to large, **next** |
+| Subdivision on the CPU: keep the unchanged structure between updates | **Done** |
 
-Real hair model, one pose update: 88.5 → about 41 ms so far. Work log entries 15 to 17 have
+Real hair model, one pose update: 88.5 → about 30 ms so far. Work log entries 15 to 18 have
 the step by step timings; the remaining small items above are each around 1 ms or less there.
 
 ## Later

@@ -23,7 +23,7 @@ Character with particle hair after a Subdivision modifier:
 
 | | Official 5.3 | This fork |
 |---|---|---|
-| Time for one pose update | 88.5 ms | 41.2 ms |
+| Time for one pose update | 88.5 ms | about 30 ms |
 | Result (every vertex and hair strand) | – | identical |
 
 What it changes
@@ -45,6 +45,7 @@ Each row compares official Blender 5.3 with this fork on the same file and machi
 |---|---|---|
 | **Hair after Subdivision** no longer makes Subdivision run twice | 88.5 ms | 53.4 ms |
 | **Subdivision on the CPU** uses several threads for its main step | 53.4 ms | 41.2 ms |
+| **Subdivision on the CPU** reuses its unchanged structure between updates | about 42 ms | about 30 ms |
 | **Hair systems in a row** share one mesh conversion (that step only) | 3.1 ms | 2.0 ms |
 
 **Other changes** (measured on test scenes built for the purpose):
