@@ -2,9 +2,9 @@ Blender Optimization Fork
 =========================
 
 > [!WARNING]
-> **Very early draft. Nothing is done yet.** This repository currently contains
-> unmodified Blender 5.3 source plus the fork's setup scripts and notes. No
-> optimization has been implemented or measured.
+> **Very early stage.** Two small changes are in so far (see "Status" below). Most of the
+> work to date is source surveys and plans. Expect no noticeable difference from official
+> Blender 5.3 yet.
 
 A personal, performance-focused fork of [Blender](https://www.blender.org) based on the official
 `blender-v5.3-release` branch.
@@ -17,6 +17,27 @@ Goals
 - **Rendering pipeline.** Look for optimizations in the render pipeline where possible.
 
 Which changes come first is decided by profiling real scenes, not by guessing.
+
+Status
+------
+
+Implemented, each with its own off switch and a test:
+
+| Change | Effect | Measured |
+|---|---|---|
+| Autosave waits for playback to stop | Removes the periodic freeze when autosave fires in the middle of animation playback. Waits at most one extra autosave interval. | Verified: no autosave during playback, autosave after stopping. |
+| Driver "un-share" step only where needed | Stock runs this step over every driver of an object as soon as one driver needs it. | 1.67 → 0.66 ms per frame on a test rig with 3,000 pose-bone drivers plus one object-level driver. Driven values identical to stock. |
+
+Tried and dropped: a change to "Frame Dropping" playback. Measurement showed stock already
+behaves correctly, so it was not included.
+
+Surveys of the 5.3 source, with ranked candidates, are in [fork/plans/](../fork/plans/):
+what already uses multiple cores, autosave, viewport and render candidates, why playback does
+not hold a stable frame rate, and lag from undo and UI redraw. These are source readings; each
+candidate still needs measuring before it is worked on.
+
+Switching changes off: start Blender with the environment variable `BLENDER_FORK_DISABLE` set
+to an option name or `all`. Details in [fork/README.md](../fork/README.md).
 
 Rules of the fork
 -----------------

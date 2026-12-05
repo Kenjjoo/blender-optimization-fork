@@ -1,7 +1,7 @@
 # Blender optimization fork: project notes
 
-**Status: very early draft. Nothing is implemented yet.** The `perf` branch is stock
-Blender 5.3 plus this `fork/` folder, `.lfsconfig`, `CLAUDE.md` and the GitHub readme.
+**Status: very early stage.** Two small changes are implemented (see "Fork changes" below). The `perf` branch is stock
+Blender 5.3 plus those changes, this `fork/` folder, `.lfsconfig`, `CLAUDE.md` and the GitHub readme.
 
 Everything that belongs to the fork and not to Blender lives in this folder, so
 merges from the official release branch stay conflict-free.
@@ -28,7 +28,7 @@ merges from the official release branch stay conflict-free.
 
 ## Candidate changes (to be chosen after profiling)
 
-1. Async autosave: write in the background, no freeze.
+1. Async autosave: write in the background, no freeze. (Done so far: autosave no longer fires during playback.)
 2. Shape-key mixing: already multithreaded in 5.3. Remaining idea: skip vertices a key does not move.
 3. Lighter display while transforming.
 4. GPU armature deformation for posing dense rigs, with a CPU fallback for everything that reads the mesh.
