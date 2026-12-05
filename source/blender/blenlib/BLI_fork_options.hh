@@ -32,6 +32,8 @@ enum class Option {
   SkipConstantAnimation = 2,
   /** Animation data on a node group alone does not make its Nodes modifier time dependent. */
   NodesAnimationNotTimeDependent = 3,
+  /** Corrective Smooth modifier evaluation uses multiple threads. */
+  CorrectiveSmoothThreaded = 4,
 };
 
 /**

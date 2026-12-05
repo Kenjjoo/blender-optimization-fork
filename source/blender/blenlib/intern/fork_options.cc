@@ -20,6 +20,7 @@ static const char *option_names[] = {
     "driver_unshare_only_shared",
     "skip_constant_animation",
     "nodes_animation_not_time_dependent",
+    "corrective_smooth_threaded",
 };
 
 const char *option_name(const Option option)
