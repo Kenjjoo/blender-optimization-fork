@@ -10,7 +10,8 @@ are what carry over.
 | Memory | 64 GB DDR5 (2 modules, 5200 MHz configured) |
 | GPU | NVIDIA GeForce RTX 5070 Ti, 16 GB |
 | GPU driver | NVIDIA 621.14 (Windows driver version 32.0.16.2114, dated 2026-10-27) |
-| Display | 3840 × 1620 at 199 Hz |
+| Main monitor | MSI MPG 491C OLED, 5120 × 1440 at 144 Hz, HDR capable |
+| Second monitor | MSI MAG301RF, running at 3840 × 1620 (scaled) at 200 Hz |
 | Storage | NVMe SSDs (Kingston KC3000 2 TB, Samsung 980 1 TB), plus SATA and external drives |
 | Operating system | Windows 11 Home, build 26200 |
 | Compiler | Visual Studio 2026 Community (MSVC 19.52), Blender's official prebuilt libraries for 5.3 |
@@ -29,6 +30,6 @@ Recorded on 2026-12-05.
 - Timing runs are done one at a time. Several Blender windows running at once get throttled.
 - "Stock" is an untouched build of the same source, kept in a separate folder. The fork with
   every option disabled (`BLENDER_FORK_DISABLE=all`) takes the same code paths as stock.
-- 24 fps at 199 Hz does not divide evenly (8.29 refreshes per frame), so on this display a
-  perfectly even 24 fps cadence is not possible without variable refresh; frame rates in the
-  logs are averages over the run.
+- On the main monitor, 24 fps divides evenly into 144 Hz (6 refreshes per frame), so an even
+  cadence is possible there. On the second monitor at 200 Hz it does not (8.33 refreshes per
+  frame). Frame rates in the logs are averages over a run.
