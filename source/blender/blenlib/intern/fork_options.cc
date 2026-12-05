@@ -25,6 +25,7 @@ static const char *option_names[] = {
     "eval_mesh_share_idprops",
     "orco_subsurf_cache",
     "subdiv_threaded_refine",
+    "particle_share_tessfaces",
 };
 
 const char *option_name(const Option option)

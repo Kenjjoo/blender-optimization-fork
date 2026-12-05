@@ -17,6 +17,8 @@
 #include <memory>
 #include <optional>
 
+#include <atomic>
+
 #include "BLI_fork_options.hh"
 #include "BLI_implicit_sharing.hh"
 #include "BLI_array_utils.hh"
@@ -455,6 +457,27 @@ static void mesh_eval_assign_key(GeometrySet &geometry, Key *key)
 /** Fork: true while #mesh_data_update runs on this thread, see #mesh_calc_modifiers. */
 static thread_local bool fork_in_depsgraph_mesh_update = false;
 
+/** Fork: see #fork_mesh_modifier_stack_token. */
+static thread_local uint64_t fork_stack_token = 0;
+static std::atomic<uint64_t> fork_stack_token_counter = 0;
+
+uint64_t fork_mesh_modifier_stack_token()
+{
+  return fork_stack_token;
+}
+
+struct ForkStackTokenScope {
+  uint64_t previous;
+  ForkStackTokenScope() : previous(fork_stack_token)
+  {
+    fork_stack_token = fork_in_depsgraph_mesh_update ? ++fork_stack_token_counter : 0;
+  }
+  ~ForkStackTokenScope()
+  {
+    fork_stack_token = previous;
+  }
+};
+
 static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
                                        const Scene &scene,
                                        Object &ob,
@@ -463,6 +486,8 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
                                        const CustomData_MeshMasks &dataMask,
                                        const bool use_cache)
 {
+  const ForkStackTokenScope fork_stack_token_scope;
+
   /* Add the deform mesh to the geometry set after evaluating all modifiers in case
    * it's removed. */
   GeometryComponentPtr mesh_deform;

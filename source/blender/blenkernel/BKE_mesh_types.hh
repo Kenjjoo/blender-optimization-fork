@@ -230,6 +230,13 @@ struct MeshRuntime {
    */
   bool fork_idprops_borrowed = false;
   /**
+   * Fork (option `particle_share_tessfaces`): set on the emitter copy a particle system modifier
+   * keeps. Identifies the modifier stack evaluation and the input mesh the copy was made from,
+   * so the next particle system modifier can tell that it is given the very same input.
+   */
+  uint64_t fork_particle_source_token = 0;
+  const Mesh *fork_particle_source_mesh = nullptr;
+  /**
    * Copied from edit-mesh (hint, draw with edit-mesh data when true).
    *
    * Modifiers that edit the mesh data in-place must set this to false
@@ -302,6 +309,12 @@ struct MeshRuntime {
   MeshRuntime();
   ~MeshRuntime();
 };
+
+/**
+ * Fork: a number that identifies the modifier stack evaluation running on the current thread,
+ * different for every evaluation. Zero outside of dependency graph mesh evaluation.
+ */
+uint64_t fork_mesh_modifier_stack_token();
 
 }  // namespace bke
 }  // namespace blender

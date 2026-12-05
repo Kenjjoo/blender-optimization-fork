@@ -42,6 +42,8 @@ enum class Option {
   OrcoSubsurfCache = 7,
   /** CPU subdivision refines vertices on multiple threads. */
   SubdivThreadedRefine = 8,
+  /** Consecutive particle systems of one object reuse the emitter's legacy face data. */
+  ParticleShareTessfaces = 9,
 };
 
 /**

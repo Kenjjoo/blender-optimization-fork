@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstring>
 
+#include "BLI_fork_options.hh"
 #include "BLI_utildefines.hh"
 
 #include "BLT_translation.hh"
@@ -19,7 +20,9 @@
 #include "BKE_editmesh.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_mesh.hh"
+#include "BKE_customdata.hh"
 #include "BKE_mesh_legacy_convert.hh"
+#include "BKE_mesh_types.hh"
 #include "BKE_modifier.hh"
 #include "BKE_particle.h"
 
@@ -89,6 +92,60 @@ static void required_data_mask(ModifierData *md, CustomData_MeshMasks *r_cddata_
   psys_emitter_customdata_mask(psmd->psys, r_cddata_masks);
 }
 
+/**
+ * Fork (option `particle_share_tessfaces`).
+ *
+ * Every particle system modifier keeps its own copy of the emitter mesh and converts it to the
+ * legacy face format. Particle system modifiers do not change the mesh, so several of them in a
+ * row are given the same mesh and the same positions and each computes the same conversion.
+ *
+ * When the previous modifier in the stack is a particle system that was evaluated in this same
+ * stack evaluation from this same mesh with the same positions, its converted face data is
+ * copied instead of computed again. The copy is private (not shared), because the particle code
+ * asks for write access to it from several threads.
+ */
+static bool fork_tessfaces_from_previous_system(const ModifierData &md,
+                                                const Mesh &mesh,
+                                                const Span<float3> positions,
+                                                Mesh &mesh_final)
+{
+  const uint64_t token = bke::fork_mesh_modifier_stack_token();
+  if (token == 0) {
+    return false;
+  }
+  const ModifierData *md_prev = md.prev;
+  if (md_prev == nullptr || md_prev->type != eModifierType_ParticleSystem) {
+    return false;
+  }
+  const Mesh *previous = reinterpret_cast<const ParticleSystemModifierData *>(md_prev)->mesh_final;
+  if (previous == nullptr || previous->runtime->fork_particle_source_token != token ||
+      previous->runtime->fork_particle_source_mesh != &mesh)
+  {
+    return false;
+  }
+  if (previous->totface_legacy == 0 || previous->verts_num != mesh_final.verts_num ||
+      previous->edges_num != mesh_final.edges_num || previous->faces_num != mesh_final.faces_num ||
+      previous->corners_num != mesh_final.corners_num ||
+      previous->face_offset_indices != mesh_final.face_offset_indices)
+  {
+    return false;
+  }
+  const Span<float3> previous_positions = previous->vert_positions();
+  if (previous_positions.size() != positions.size() ||
+      memcmp(previous_positions.data(), positions.data(), positions.size_in_bytes()) != 0)
+  {
+    return false;
+  }
+  CustomData_free(&mesh_final.fdata_legacy);
+  CustomData_init_from(&previous->fdata_legacy,
+                       &mesh_final.fdata_legacy,
+                       CD_MASK_EVERYTHING.fmask,
+                       previous->totface_legacy);
+  CustomData_ensure_layers_are_mutable(&mesh_final.fdata_legacy, previous->totface_legacy);
+  mesh_final.totface_legacy = previous->totface_legacy;
+  return true;
+}
+
 /* saves the current emitter state for a particle system and calculates particles */
 static void deform_verts(ModifierData *md,
                          const ModifierEvalContext *ctx,
@@ -144,7 +201,16 @@ static void deform_verts(ModifierData *md,
   psmd->mesh_final->vert_positions_for_write().copy_from(positions);
   psmd->mesh_final->tag_positions_changed();
 
-  BKE_mesh_tessface_ensure(psmd->mesh_final);
+  if (fork::option_enabled(fork::Option::ParticleShareTessfaces)) {
+    if (!fork_tessfaces_from_previous_system(*md, *mesh, positions, *psmd->mesh_final)) {
+      BKE_mesh_tessface_ensure(psmd->mesh_final);
+    }
+    psmd->mesh_final->runtime->fork_particle_source_token = bke::fork_mesh_modifier_stack_token();
+    psmd->mesh_final->runtime->fork_particle_source_mesh = mesh;
+  }
+  else {
+    BKE_mesh_tessface_ensure(psmd->mesh_final);
+  }
 
   if (!psmd->mesh_final->runtime->deformed_only) {
     /* Get the original mesh from the object, this is what the particles
