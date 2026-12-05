@@ -53,6 +53,12 @@ merges from the official release branch stay conflict-free.
 |---|---|---|
 | `autosave_skip_playback` | Autosave waits until animation playback stops (at most one extra autosave interval). | [03](plans/03_playback_survey.md) T8 |
 | `driver_unshare_only_shared` | The driver "un-share" step only handles drivers that write to possibly shared data, not every driver of the object. Measured with `tests/bench_driver_unshare.py`: 1.67 → 0.66 ms per frame for 3000 pose-bone drivers plus one object-level driver, identical values. | [02](plans/02_optimization_candidates.md) B4 |
+| `skip_constant_animation` | A frame change does not re-evaluate an Action whose curves are all constant, unless something was edited. In a viewport test a character with constant keys went from 12.8 fps to a steady 24 fps. Output identical to stock in `tests/test_constant_animation.py`. | [05](plans/05_playback_work_log.md) entry 4 |
+| `nodes_animation_not_time_dependent` | A Geometry Nodes modifier is no longer re-evaluated every frame just because its node group has drivers or other animation data. `tests/test_nodes_time_dependence.py`: 10.1 → 0.001 ms per frame, identical geometry. | [05](plans/05_playback_work_log.md) entry 6 |
+
+Diagnostics (no behaviour change): set `BLENDER_FORK_FRAME_LOG` to a file path to record where
+each playback frame's time goes, then run `tests/analyze_frame_log.py` on it. The full record of
+what was built, measured and dropped is in [plans/05_playback_work_log.md](plans/05_playback_work_log.md).
 
 Three ways back to stock behaviour, from quickest to most thorough:
 
