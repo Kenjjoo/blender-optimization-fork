@@ -26,8 +26,8 @@ echo ==== Building ====
 echo [%date% %time%] building >> "%STATUS%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "cmd /c '%SRC%\make.bat' 2>&1 | Tee-Object -FilePath '%LOG%'"
 
-dir /b /s "%ROOT%\build_windows_*\bin\Release\blender.exe" >nul 2>&1
-if errorlevel 1 goto fail
+call "%~dp0fork_config.bat"
+if not defined EXE goto fail
 echo [%date% %time%] BUILD OK >> "%STATUS%"
 echo.
 echo BUILD OK. Run 04_run_build.bat to start it.

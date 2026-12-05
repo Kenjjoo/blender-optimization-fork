@@ -21,3 +21,7 @@ rem Blender's make.bat needs cmake on PATH. If it is not installed separately,
 rem fall back to the copy that ships with Visual Studio.
 where cmake >nul 2>&1
 if errorlevel 1 if defined VSPATH if exist "%VSPATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" set "PATH=%VSPATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%PATH%"
+
+rem Newest built blender.exe, if any (empty when nothing is built yet).
+set "EXE="
+for /d %%d in ("%ROOT%\build_windows_*") do if exist "%%d\bin\Release\blender.exe" set "EXE=%%d\bin\Release\blender.exe"

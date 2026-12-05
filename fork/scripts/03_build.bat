@@ -16,8 +16,8 @@ powershell -NoProfile -Command "Select-String -Path '%LOG%' -Pattern ' error [A-
 
 echo.
 echo ==== Built blender.exe ====
-dir /b /s "%ROOT%\build_windows_*\bin\Release\blender.exe" 2>nul
-if errorlevel 1 (echo Not found - the build failed. See build_log.txt.) else (echo Next: 04_run_build.bat)
+call "%~dp0fork_config.bat"
+if defined EXE (echo %EXE% & echo Next: 04_run_build.bat) else (echo Not found - the build failed. See build_log.txt.)
 pause
 exit /b 0
 
