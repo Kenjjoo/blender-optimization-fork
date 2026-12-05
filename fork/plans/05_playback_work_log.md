@@ -753,3 +753,35 @@ Every Frame", 25 seconds, no add-ons. The file's frame rate is 30 fps.
 The background figures carry over to the viewport, and the hair character now plays above
 24 fps. Not compared here: the picture itself (the evaluated values were compared in the tests
 above, not screenshots).
+
+## Entry 19: Blender issue #166866 (Light Linking and memory use), not resolved
+
+**The report** (filed against 5.3.0): assigning a collection with a rigged character and about
+60 hidden, subdivided outfit meshes as a Light Linking receiver collection makes memory climb
+until it is full. Worked in 4.5.1. The reporter later confirmed it does not happen in a 5.4
+alpha build.
+
+**There is no fix to copy.** The report was closed without a linked change. The developer
+pointed to a related report, #165660 ("Cycles loads textures from excluded collections when
+referenced by Light Linking"), which is still open and also has no change attached. No commit
+in Blender's main branch mentions either number, and no main-only commit touches the Light
+Linking code.
+
+**Reproduction attempt, not successful.** `fork/tests/test_light_linking_memory.py` builds a rig
+with 20 subdivided meshes (325,000 base vertices) in a collection excluded from the view layer
+and makes it the receiver collection of a light. On the stock 5.3.1 build:
+
+| Mode | Memory before | After assigning, 16 s and 10 frame changes | Hidden meshes subdivided |
+|---|---|---|---|
+| Background | 213 MB | 213 MB | 0 of 20 |
+| Window, Solid | 1221 MB | 1221 MB | 0 of 20 |
+| Window, Material Preview | 2986 MB | 2982 MB | 0 of 20 |
+| Window, Cycles rendered | 1586 MB | 1600 MB | 0 of 20 |
+
+The hidden meshes are added to the dependency graph (as designed, see the comment in
+`DepsgraphNodeBuilder::build_light_linking_collection`), but they are not evaluated and memory
+does not rise. So either the 5.3.1 base this fork is built on no longer has the problem, or it
+needs something from the original file that the test scene lacks.
+
+**Needed to go further:** the original file (opened read-only) to check whether the fork still
+shows the problem, and if it does, which objects get evaluated.
