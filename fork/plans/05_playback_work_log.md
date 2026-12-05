@@ -102,3 +102,53 @@ Driven values (evaluated and original) hash identically in all three.
     steps are skipped) is not done.
   - In a viewport the saving should be larger than in this benchmark, because a skipped
     evaluation also avoids rebuilding the mesh's GPU buffers. Not measured yet.
+
+## Entry 5: cache each animation curve's target: measured, not implemented
+
+- Survey item: `03_playback_survey.md` P2.
+- Measured (`fork/tests/bench_fcurve_eval.py`, background mode): a rig with 500 bones and 3,000
+  moving F-curves costs 1.76 ms per frame in total (animation plus pose evaluation). The
+  repeated path resolution is only a part of that.
+- Why it is not implemented: the cache would hold pointers into scene data from one frame to
+  the next (pose channels, custom properties, modifiers, nodes). Blender has no single place
+  that reports when such a pointer becomes invalid. Example: a Python script assigning
+  `ob["prop"] = value` frees the old custom property and creates a new one without tagging
+  anything. A stale cached pointer would be a crash, not a slowdown.
+- A second idea, writing results directly instead of through the result map, would change the
+  order in which properties are written. That can change results where properties interact,
+  so it is not identical to stock.
+- Decision: deferred. Worth revisiting only for a narrow, provably stable subset (for example
+  transform channels of pose bones) and only if a profile of a real scene shows this step
+  matters.
+
+## Entry 6: node-group animation data does not make the modifier time dependent (`nodes_animation_not_time_dependent`)
+
+- Survey item: `03_playback_survey.md` P4.
+- Problem: a Geometry Nodes modifier is treated as time dependent as soon as its node group
+  (or a nested group) has any animation data, drivers included. A time-dependent modifier is
+  re-evaluated on every frame, and with it the object's whole modifier stack.
+- Why that blanket rule is redundant: changes from animation data already reach the modifier
+  through dependency graph relations. Actions and NLA: time → Action → node tree animation →
+  node tree output → object geometry (`deg_builder_relations.cc`, "NTree Shading Parameters"
+  and "NTree Animation -> Preprocess"). Drivers: driver → node tree output ("Drivers -> NTree
+  Output"). Nested groups pass their output on to the parent tree.
+- Change: `nodes/NOD_dependencies.hh` and `nodes/intern/dependencies.cc` track a second flag,
+  `time_dependent_besides_animation_data`, which is set for every other reason (Scene Time,
+  Simulation, animated images, frame-driven inputs, ...). `modifiers/intern/MOD_nodes.cc`
+  returns that flag from `depends_on_time` when the option is on. Bakes in animation mode
+  still count as time dependent.
+- Test and benchmark: `fork/tests/test_nodes_time_dependence.py` (background mode). A grid
+  subdivided to 263,169 vertices by a node group with a driver on a node input; the driver
+  reads a custom property and does not depend on time. Checked: geometry at several frames,
+  after changing the driver's input without a frame change, after changing it before a frame
+  change, and the same with an additional key-framed node input.
+
+| Case (median per frame) | Stock | Option off | Option on |
+|---|---|---|---|
+| Driver only | 10.10 ms | 10.19 ms | 0.001 ms |
+| Driver plus key-framed input (control) | 10.45 ms | 10.45 ms | 10.54 ms |
+
+  Geometry hashes are identical in all three builds for every recorded step.
+- Limits: applies to Geometry Nodes modifiers only. Not checked: node groups used by the
+  compositor or by "Deform Curves on Surface" style setups in real hair files; the logic is the
+  same but real files should be compared once.

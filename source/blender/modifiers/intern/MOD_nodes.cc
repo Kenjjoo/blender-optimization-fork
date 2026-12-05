@@ -14,6 +14,7 @@
 
 #include "MEM_guardedalloc.h"
 
+#include "BLI_fork_options.hh"
 #include "BLI_listbase.hh"
 #include "BLI_multi_value_map.hh"
 #include "BLI_set.hh"
@@ -255,6 +256,11 @@ static bool depends_on_time(Scene * /*scene*/, ModifierData *md)
     }
   }
   nodes::EvalDependencies eval_deps = nodes::gather_eval_dependencies_recursive(*nmd->node_group);
+  if (fork::option_enabled(fork::Option::NodesAnimationNotTimeDependent)) {
+    /* Fork: animation data on the node group alone does not make the modifier time dependent,
+     * see #EvalDependencies::time_dependent_besides_animation_data. */
+    return eval_deps.time_dependent_besides_animation_data;
+  }
   return eval_deps.time_dependent;
 }
 

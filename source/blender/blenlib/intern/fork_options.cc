@@ -19,6 +19,7 @@ static const char *option_names[] = {
     "autosave_skip_playback",
     "driver_unshare_only_shared",
     "skip_constant_animation",
+    "nodes_animation_not_time_dependent",
 };
 
 const char *option_name(const Option option)

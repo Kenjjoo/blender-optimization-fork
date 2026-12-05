@@ -70,6 +70,7 @@ void EvalDependencies::merge(const EvalDependencies &other)
   this->needs_active_camera |= other.needs_active_camera;
   this->needs_scene_render_params |= other.needs_scene_render_params;
   this->time_dependent |= other.time_dependent;
+  this->time_dependent_besides_animation_data |= other.time_dependent_besides_animation_data;
 }
 
 static bool is_used_default_input(const bNodeSocket &socket, const NodeDefaultInputType type)
@@ -167,6 +168,7 @@ static void add_eval_dependencies_from_socket(const bNodeSocket &socket, EvalDep
     case SOCK_FLOAT: {
       if (is_used_default_input(socket, NODE_DEFAULT_INPUT_SCENE_FRAME)) {
         deps.time_dependent = true;
+        deps.time_dependent_besides_animation_data = true;
       }
       break;
     }
@@ -198,6 +200,7 @@ static void add_eval_dependencies_from_node_data(const bNodeTree &tree, EvalDepe
     else if (id_type == ID_IM) {
       if (BKE_image_is_animated(reinterpret_cast<Image *>(node->id))) {
         deps.time_dependent = true;
+        deps.time_dependent_besides_animation_data = true;
       }
       deps.add_generic_id(node->id);
     }
@@ -272,8 +275,11 @@ static void gather_geometry_nodes_eval_dependencies(
   deps.needs_active_camera |= has_enabled_nodes_of_type(ntree,
                                                         "GeometryNodeInputActiveCamera"_ustr);
   deps.needs_scene_render_params |= needs_scene_render_params(ntree);
-  deps.time_dependent |= BKE_animdata_id_is_animated(&ntree.id) ||
-                         has_enabled_nodes_of_type(ntree, "GeometryNodeSimulationInput"_ustr) ||
+  /* Fork: remember whether the tree is time dependent for a reason other than having animation
+   * data, see #EvalDependencies::time_dependent_besides_animation_data. */
+  const bool fork_was_time_dependent = deps.time_dependent;
+  deps.time_dependent = false;
+  deps.time_dependent |= has_enabled_nodes_of_type(ntree, "GeometryNodeSimulationInput"_ustr) ||
                          has_enabled_nodes_of_type(ntree, "GeometryNodeInputSceneTime"_ustr) ||
                          has_enabled_nodes_of_type(ntree, "CompositorNodeSceneTime"_ustr) ||
                          has_enabled_nodes_of_type(ntree, "CompositorNodeTime"_ustr) ||
@@ -283,6 +289,8 @@ static void gather_geometry_nodes_eval_dependencies(
                          has_enabled_nodes_of_type(ntree, "CompositorNodeMovieDistortion"_ustr) ||
                          has_enabled_nodes_of_type(ntree, "CompositorNodeMovieClip"_ustr) ||
                          has_enabled_nodes_of_type(ntree, "CompositorNodeKeyingScreen"_ustr);
+  deps.time_dependent_besides_animation_data |= deps.time_dependent;
+  deps.time_dependent |= fork_was_time_dependent || BKE_animdata_id_is_animated(&ntree.id);
 
   add_eval_dependencies_from_node_data(ntree, deps);
   add_own_transform_dependencies(ntree, deps);

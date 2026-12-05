@@ -30,6 +30,8 @@ enum class Option {
   DriverUnshareOnlyShared = 1,
   /** A frame change does not re-evaluate animation that is constant over time. */
   SkipConstantAnimation = 2,
+  /** Animation data on a node group alone does not make its Nodes modifier time dependent. */
+  NodesAnimationNotTimeDependent = 3,
 };
 
 /**

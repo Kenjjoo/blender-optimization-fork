@@ -50,6 +50,13 @@ struct EvalDependencies {
   bool needs_active_camera = false;
   bool needs_scene_render_params = false;
   bool time_dependent = false;
+  /**
+   * Fork: like #time_dependent, but not set just because a node tree has animation data (an
+   * action, NLA or drivers). Changes from animation data already reach the users of the tree
+   * through dependency graph relations (animation and drivers -> node tree output), so they do
+   * not need a blanket "re-evaluate on every frame".
+   */
+  bool time_dependent_besides_animation_data = false;
 
   /**
    * Adds a generic data-block dependency. Note that this does not add a dependency to e.g. the
