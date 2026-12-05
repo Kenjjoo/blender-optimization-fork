@@ -735,5 +735,8 @@ runs with several fork runs and lists any line stock does not reproduce.
 
 ### What is left on "Ashe" (about 30 ms)
 
-Hair about 18 ms (entry 17 has the breakdown), Subdivision about 5 ms, rig and other
-modifiers the rest.
+Hair about 18 ms (measured, entry 17 has the breakdown). The rest is Subdivision, the rig and
+the other modifiers; that split has not been measured again after this change.
+
+Not yet checked: viewport playback with this option (all measurements above are background
+evaluation).
