@@ -723,6 +723,12 @@ void graph_id_tag_update(
   set_id_update_count(id);
 
   IDNode *id_node = (graph != nullptr) ? graph->find_id_node(id) : nullptr;
+  if (id_node != nullptr) {
+    /* Fork: any tag on the ID means animated properties may have been changed by hand, or the
+     * keys of an Action were edited. See `deg_eval_fork.cc`. */
+    id_node->fork_animation_stale = true;
+    id_node->fork_action_constant_state = IDNode::FORK_ACTION_CONSTANT_UNKNOWN;
+  }
   if (graph != nullptr) {
     DEG_graph_id_type_tag(reinterpret_cast<::blender::Depsgraph *>(graph), GS(id->name));
   }

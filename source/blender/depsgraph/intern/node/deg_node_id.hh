@@ -134,6 +134,20 @@ struct IDNode : public Node {
   IDComponentsMask visible_components_mask;
   IDComponentsMask previously_visible_components_mask;
 
+  /* Fork (option `skip_constant_animation`), see `deg_eval_fork.cc`.
+   *
+   * For an ID with animation: true when the ID was tagged or re-copied since its animation was
+   * last evaluated, so the next frame change must evaluate the animation again. */
+  mutable bool fork_animation_stale = true;
+  /* For an Action: cached answer to "is every F-Curve constant over time", reset whenever the
+   * Action is tagged or its evaluated copy is refreshed. */
+  enum : char {
+    FORK_ACTION_CONSTANT_UNKNOWN = 0,
+    FORK_ACTION_CONSTANT_YES = 1,
+    FORK_ACTION_CONSTANT_NO = 2,
+  };
+  mutable char fork_action_constant_state = FORK_ACTION_CONSTANT_UNKNOWN;
+
   DEG_DEPSNODE_DECLARE;
 };
 

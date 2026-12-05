@@ -844,6 +844,11 @@ ID *deg_expand_eval_copy_datablock(const Depsgraph *depsgraph, const IDNode *id_
 
 ID *deg_update_eval_copy_datablock(const Depsgraph *depsgraph, const IDNode *id_node)
 {
+  /* Fork: the evaluated copy is about to be refreshed from the original. Animation must run
+   * again on the next frame change, and a cached "Action is constant" answer is outdated. */
+  id_node->fork_animation_stale = true;
+  id_node->fork_action_constant_state = IDNode::FORK_ACTION_CONSTANT_UNKNOWN;
+
   const ID *id_orig = id_node->id_orig;
   ID *id_cow = id_node->id_cow;
   /* Similar to expansion, no need to do anything here. */

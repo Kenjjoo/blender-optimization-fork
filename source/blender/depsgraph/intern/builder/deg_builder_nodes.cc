@@ -1265,7 +1265,13 @@ void DepsgraphNodeBuilder::build_animdata(ID *id)
         id,
         NodeType::ANIMATION,
         OperationCode::ANIMATION_EVAL,
-        [id_cow](blender::Depsgraph *depsgraph) { BKE_animsys_eval_animdata(depsgraph, id_cow); });
+        [id_cow, id_node = find_id_node(id)](blender::Depsgraph *depsgraph) {
+          BKE_animsys_eval_animdata(depsgraph, id_cow);
+          /* Fork: animated properties are up to date now, see `deg_eval_fork.cc`. */
+          if (id_node != nullptr) {
+            id_node->fork_animation_stale = false;
+          }
+        });
     /* Explicit exit operation. */
     operation_node = add_operation_node(id, NodeType::ANIMATION, OperationCode::ANIMATION_EXIT);
     operation_node->set_as_exit();

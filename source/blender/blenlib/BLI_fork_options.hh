@@ -28,6 +28,8 @@ enum class Option {
   AutosaveSkipPlayback = 0,
   /** The driver un-share step only handles drivers that write to possibly shared data. */
   DriverUnshareOnlyShared = 1,
+  /** A frame change does not re-evaluate animation that is constant over time. */
+  SkipConstantAnimation = 2,
 };
 
 /**
