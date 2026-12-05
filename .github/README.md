@@ -29,6 +29,7 @@ What it changes
 - **Geometry Nodes groups with drivers** are not re-run on every frame.
 - **Driver bookkeeping** only touches the drivers that need it.
 - **Autosave** waits until playback stops.
+- **Particle hair after Subdivision** no longer makes Subdivision run twice per update.
 
 Each change is measured, tested against official Blender, and can be switched off.
 

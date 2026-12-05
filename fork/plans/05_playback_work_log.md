@@ -436,3 +436,87 @@ scene: it marks the camera and the Scene as changed on every frame, which forces
 evaluation pass and a redraw of every editor, including a full Outliner rebuild. The other
 four handlers make no measurable difference. With Photographer's handler out of the way a
 frame takes about 28 ms of the 41.7 ms available.
+
+## Entry 15: particle hair, first change: undeformed coordinates cache (`orco_subsurf_cache`)
+
+### Test material
+
+- **Real models:** five character files with particle hair, opened read-only with scripts
+  disabled (`--disable-autoexec`) and never saved. The two heaviest were used: "Ashe" (27 hair
+  systems on two emitters, the body with a Subdivision modifier before its hair) and "Tracer".
+- **Synthetic:** `fork/tests/bench_particle_hair.py` builds a skinned, animated emitter with
+  hair in five stack layouts.
+- **Trigger:** `fork/tests/bench_hair_file.py` moves one bone a little before each
+  measurement, which is what animation does. Tagging the emitter objects directly would also
+  re-copy them inside Blender, which does not happen in playback and throws caches away.
+
+### Two things learned about testing hair
+
+- The initial distribution of a **newly created** hair system differs between two runs of the
+  same stock build, even with a fixed seed. Tests therefore build each scene once, save it,
+  and every later run loads that saved file.
+- With that, stock is reproducible, and comparisons are done on raw values with
+  `fork/tests/compare_float_dumps.py` (number of differing values and the largest difference).
+
+### Where the time goes on the real model ("Ashe", one pose update, stock)
+
+| Part | Time |
+|---|---|
+| Subdivision modifier on the body | 57 ms |
+| Particle system modifiers (27 systems) | about 22 ms |
+| Everything else | about 10 ms |
+
+The Subdivision cost is caused by the hair. With the body's hair hidden in the viewport the
+same update takes 14 ms, because Subdivision can then be done by the GPU.
+
+Two reasons hair makes Subdivision expensive:
+
+1. Hair needs undeformed coordinates, so Blender runs the Subdivision modifier **a second
+   time** on an undeformed copy of the mesh, every update.
+2. Subdivision is only done on the GPU when it is the last modifier, and the hair comes after.
+
+### The change
+
+Reason 1 is removed: the undeformed coordinates are kept on the object and reused while their
+inputs are the same arrays and settings (topology, undeformed positions, creases, the
+Subdivision settings, scene simplify). Vertex weight modifiers in between are passed through.
+Any other shape-changing modifier in between, or any change to those inputs, makes the stack
+use the stock code and record a fresh result.
+
+Reason 2 stays. Doing it on the GPU while hair follows would change which data later
+modifiers see, so it cannot be made identical.
+
+Code: `blenkernel/intern/mesh_data_update.cc` (namespace `fork_orco`), one runtime-only field
+on `ObjectRuntime`.
+
+### Results
+
+| | Stock | Fork |
+|---|---|---|
+| "Ashe": one pose update | 88.5 ms | 53.4 ms |
+| Synthetic, Subdivision before hair | 44.9 ms | 35.8 ms |
+| Synthetic, other layouts | unchanged | unchanged |
+| "Tracer": one pose update | about 88 ms | about 88 ms (its cost is not hair) |
+
+Values (emitter vertices and hair strands) are identical to the stock build on both real
+models and on all synthetic layouts.
+
+Behaviour test `fork/tests/test_orco_cache.py`: 76 recorded states over 22 kinds of change
+(subdivision level, quality, boundary and type, base mesh edit, creases added, ignored and
+changed, a vertex weight modifier and an unsupported modifier inserted before, a second
+subdivision, hide and show, scene simplify, a shape key, twelve steady frames). Identical for
+stock (two runs), fork on and fork off.
+
+### What is left in the particle modifier itself ("Ashe", per update)
+
+| Step | 25 small systems on the hair cap | 1 system on the body |
+|---|---|---|
+| Copying the emitter mesh | 0.3 ms | 0.1 ms |
+| Converting it to the old triangle format | 1.2 ms | 1.9 ms |
+| Copy of the undeformed mesh | – | 0.4 ms |
+| Computing the strands | 13.1 ms | 4.7 ms |
+
+So on this model the mesh copies are minor and the strand computation dominates, at roughly
+0.5 ms per system even for systems with a single parent strand. That points at fixed
+per-system overhead (set-up of vertex-group weights, force fields and worker tasks) more than
+at the strands themselves. That is the next thing to measure.

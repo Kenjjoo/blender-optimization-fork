@@ -60,6 +60,7 @@ merges from the official release branch stay conflict-free.
 | `corrective_smooth_threaded` | The Corrective Smooth modifier uses multiple threads, with bit-identical results. Largest gain on the real test scene. `tests/test_deform_identity.py`. | [05](plans/05_playback_work_log.md) entry 8 |
 | `shape_keys_single_parallel_loop` | Shape key mixing starts one parallel loop for all active keys instead of one per key. Identical results. `tests/test_deform_identity.py`. | [05](plans/05_playback_work_log.md) entry 9 |
 | `eval_mesh_share_idprops` | The temporary evaluated copy of a mesh points at its source's custom properties instead of duplicating thousands of them every frame. Reads are unchanged; see the entry for the one known difference. `tests/test_eval_mesh_idprops.py`. | [05](plans/05_playback_work_log.md) entry 10 |
+| `orco_subsurf_cache` | Particle hair after a Subdivision modifier no longer makes that modifier run twice per update. Real hair model: 88.5 → 53.4 ms per pose update, identical values. `tests/test_orco_cache.py`. | [05](plans/05_playback_work_log.md) entry 15 |
 
 Real test scene (two characters, 40,518 drivers, 17,468 shape keys, 2.9 million vertices), all
 options on versus all off: evaluation 31.9 → 17.9 ms per frame, viewport playback 16.0 → 23.2
