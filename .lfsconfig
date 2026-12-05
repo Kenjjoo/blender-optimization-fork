@@ -1,0 +1,5 @@
+# This fork does not host its own Git LFS objects. All LFS files (icons,
+# .blend assets, test data) are fetched from the official Blender server, so a
+# clone of the fork from GitHub gets real files instead of LFS errors.
+[lfs]
+	url = https://projects.blender.org/blender/blender.git/info/lfs

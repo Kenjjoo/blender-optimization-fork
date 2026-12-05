@@ -1,0 +1,66 @@
+# Blender optimization fork: project notes
+
+**Status: very early draft. Nothing is implemented yet.** The `perf` branch is stock
+Blender 5.3 plus this `fork/` folder, `.lfsconfig`, `CLAUDE.md` and the GitHub readme.
+
+Everything that belongs to the fork and not to Blender lives in this folder, so
+merges from the official release branch stay conflict-free.
+
+## Goals
+
+1. **Viewport performance.** Interactive work on heavy scenes should not be limited by one CPU
+   core. Blender already evaluates separate objects in parallel, but several steps inside one
+   heavy object (and some whole-scene steps) still run on a single thread. Find those with a
+   profiler and make them multithreaded or cheaper.
+2. **Rendering pipeline.** Optimize where profiling shows a real gain.
+
+## Hard requirements
+
+- Compatible with all add-ons released for official Blender:
+  - Python API unchanged.
+  - Reports the official version number.
+  - Built with Blender's official prebuilt libraries (same Python), so add-ons with compiled parts load.
+  - Kept up to date with official 5.3.x releases.
+- Same `.blend` file format. No new data stored in files.
+- Every change behind an on/off toggle, so it can be compared with stock behaviour.
+- Results that add-ons, export, render or physics read must be identical to stock. GPU shortcuts
+  are allowed for viewport drawing only.
+
+## Candidate changes (to be chosen after profiling)
+
+1. Async autosave: write in the background, no freeze.
+2. Faster shape-key mixing: multithreaded, skip zero-weight keys, identical results.
+3. Lighter display while transforming.
+4. GPU armature deformation for posing dense rigs, with a CPU fallback for everything that reads the mesh.
+5. Built-in hitch profiler.
+
+## Workflow
+
+1. Build stock 5.3 from this repository (baseline). See [SETUP_GUIDE.md](SETUP_GUIDE.md).
+2. Profile the heaviest scenes to choose the first change.
+3. One small, separate patch at a time on `perf`, each with its own toggle and a before/after measurement.
+4. Add-on compatibility test: run typical add-on actions in official Blender and in the fork, compare results.
+
+## Repository layout
+
+| Remote | URL | Use |
+|---|---|---|
+| `origin` | github.com/Kenjjoo/blender-optimization-fork | The fork. Push here. |
+| `upstream` | projects.blender.org/blender/blender | Official Blender. Fetch only. |
+
+| Branch | Purpose |
+|---|---|
+| `perf` | The fork's work. Default branch. |
+| `blender-v5.3-release` | Fast-forward-only copy of the official branch. Never commit to it. |
+
+Getting new official 5.3.x commits: run `scripts\05_sync_upstream.bat` (fast-forwards
+`blender-v5.3-release`, then merges it into `perf`).
+
+### Git LFS
+
+Blender stores binary files (icons, `.blend` assets) in Git LFS. This fork does not host LFS
+objects; `.lfsconfig` points LFS at the official server. Two consequences:
+
+- Push with `git push --no-verify`, which skips the LFS upload step (it would try to upload to
+  the official server and fail).
+- Do not add or change LFS-tracked binary files in the fork. Code-only changes are unaffected.
