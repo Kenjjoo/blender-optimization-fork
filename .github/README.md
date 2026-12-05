@@ -29,17 +29,35 @@ Character with particle hair after a Subdivision modifier:
 What it changes
 ---------------
 
-- **Corrective Smooth** runs on all CPU cores. It was single-threaded.
-- **Shape keys** are mixed in one parallel pass instead of one per key.
-- **Custom properties** on a mesh are no longer copied and freed on every frame.
-- **Animation that does not change** is not recomputed on every frame.
-- **Geometry Nodes groups with drivers** are not re-run on every frame.
-- **Driver bookkeeping** only touches the drivers that need it.
-- **Autosave** waits until playback stops.
-- **Particle hair after Subdivision** no longer makes Subdivision run twice per update.
-- **Subdivision Surface on the CPU** uses several threads for its main step.
+Each row compares official Blender 5.3 with this fork on the same file and machine.
 
-Each change is measured, tested against official Blender, and can be switched off.
+**Production scene** (time to compute one frame, each change added to the ones above it):
+
+| Change | Official 5.3 | This fork |
+|---|---|---|
+| **Corrective Smooth** runs on all CPU cores instead of one | 31.9 ms | 21.0 ms |
+| **Shape keys** are mixed in one parallel pass instead of one per key | 21.0 ms | 20.6 ms |
+| **Custom properties** on a mesh are no longer copied and freed every frame | 20.6 ms | 17.9 ms |
+
+**Character with particle hair** (time for one pose update, each change added to the one above):
+
+| Change | Official 5.3 | This fork |
+|---|---|---|
+| **Hair after Subdivision** no longer makes Subdivision run twice | 88.5 ms | 53.4 ms |
+| **Subdivision on the CPU** uses several threads for its main step | 53.4 ms | 41.2 ms |
+| **Hair systems in a row** share one mesh conversion (that step only) | 3.1 ms | 2.0 ms |
+
+**Other changes** (measured on test scenes built for the purpose):
+
+| Change | Official 5.3 | This fork |
+|---|---|---|
+| **Animation that does not change** is not recomputed every frame (viewport playback) | 12.8 fps | 24 fps |
+| **Geometry Nodes groups with drivers** are not re-run every frame | 10.1 ms | 0.001 ms |
+| **Driver bookkeeping** only touches the drivers that need it | 1.67 ms | 0.66 ms |
+| **Autosave** waits until playback stops | pause during playback | no pause |
+
+Every change gives the same result as official Blender, is tested against it, and can be
+switched off.
 
 What it does not change
 -----------------------

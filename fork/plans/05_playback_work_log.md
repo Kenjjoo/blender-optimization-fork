@@ -588,3 +588,74 @@ a small system are numerous enough to need the workers). Reverted, not committed
 The other particle hair changes on the roadmap (undeformed copy only when needed, fewer
 invalidations, cached vertex-group weights) each address well under 1 ms on this model. They
 stay on the roadmap but are not expected to show a measurable gain here.
+
+## Entry 17: particle hair, third change: shared face conversion (`particle_share_tessfaces`)
+
+### Measured first: where the hair time goes on "Ashe"
+
+Temporary timers around every step, steady state only (first load left out). All 27 hair
+systems together, per pose update:
+
+| Step | Time | Note |
+|---|---|---|
+| Child strands | 4.4 ms | real computation, already on all cores |
+| Hair dynamics set-up | 4.6 ms | the 25 cap systems have Hair Dynamics on; about 0.18 ms each |
+| Converting the emitter copy to the old face format | 3.1 ms | once per system |
+| Freeing the previous emitter copies | 2.7 ms | mostly the large body mesh |
+| Parent strands | 1.7 ms | |
+| Child set-up (vertex-group and curve tables) | 1.4 ms | |
+| Reallocating the child strand buffers | 0.5 ms | |
+| Copying the emitter mesh | 0.7 ms | |
+| Total particle modifiers | about 19 ms | |
+
+So there is no single large item. The earlier guess (entry 15) of a fixed overhead from
+worker tasks was wrong; the fixed cost per system is hair dynamics set-up plus mesh
+preparation.
+
+### The change
+
+Each particle system modifier keeps its own copy of the emitter mesh and converts it to the
+old face format. Particle system modifiers do not change the mesh, so systems that follow each
+other in the stack receive the same mesh and positions and each computes the same conversion.
+The fork copies the result from the previous system when it can prove the input is the same:
+previous modifier is a particle system, evaluated in the same stack evaluation, from the same
+mesh, with equal vertex positions. Otherwise the stock path runs.
+
+The copy is private, not shared, because the particle code requests write access to this data
+from several threads.
+
+Code: `modifiers/intern/MOD_particlesystem.cc`, a per-evaluation marker in
+`blenkernel/intern/mesh_data_update.cc`, two runtime-only fields on `MeshRuntime`.
+
+### Results ("Ashe", per pose update)
+
+| | Option off | Option on |
+|---|---|---|
+| Face conversion step | 3.1 ms | 2.0 ms |
+| All particle modifiers | 19.8 ms | 18.1 ms |
+| Whole update | about 41 ms | about 41 ms (the gain is smaller than run to run variation) |
+
+A small gain. What remains of the conversion is the body mesh, whose first system still
+converts it once.
+
+Values identical to stock on "Ashe".
+
+### Test
+
+`fork/tests/test_particle_share_tessfaces.py`: four hair systems (parents only, interpolated
+children, emitted from vertices, simple children) on one emitter with triangles, quads and
+non-flat n-gons. 53 recorded states over 15 kinds of change: a deforming modifier between two
+systems, a face-changing modifier between two systems, a system hidden and shown, Subdivision
+before and between systems, armature moved after the systems, systems reordered, base mesh
+edited, shape key, steady frames. Identical for stock (two runs), fork on and fork off.
+`test_orco_cache.py` also still matches stock.
+
+### What this says about the remaining hair items
+
+- **Hair dynamics set-up (4.6 ms)**: belongs to the simulation code. Not touched; changing
+  it safely needs its own investigation.
+- **Face conversion and freeing for the body (about 4 ms)**: the body mesh comes out of
+  Subdivision as a brand new mesh every update, so nothing can be kept between updates. If
+  Subdivision reused its unchanged structure between updates (faces, edges, UV layout), this
+  cost and most of Subdivision's own 17 ms could be avoided together. That is now the most
+  valuable next step for this model.
