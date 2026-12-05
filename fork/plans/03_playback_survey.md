@@ -50,7 +50,7 @@ sound skips its object loop without speakers; motion paths are not recomputed du
 | # | Finding | Evidence | Fix sketch | Size | Affects |
 |---|---|---|---|---|---|
 | T1 | **Frame timing is not linked to the display refresh.** A frame appears at "timer + evaluation + draw + present". Any variation in evaluation time shows directly as jitter. At 60 Hz, 24 fps needs an uneven 2/3 cadence; 120, 144 and 240 Hz divide evenly (5, 6, 10 refreshes per frame); 165 Hz never does. | `editors/screen/screen_edit.cc:1973`; `windowmanager/intern/wm_window.cc:2194` | Make pacing aware of the refresh: lock the grid to whole refreshes when the rate divides evenly. | L | Stability |
-| T2 | **"Frame Dropping" skips frames even when the PC keeps up.** Being early is forgotten, being late is remembered, so lateness accumulates until a frame is skipped. The code's own comment admits too-fast playback. | `editors/screen/screen_ops.cc:6626-6645` | Keep a signed lag, or compute the frame from an absolute clock. | S | Stability |
+| T2 | ~~"Frame Dropping" skips frames even when the PC keeps up.~~ **Tested and not confirmed.** Because the timer runs on a fixed grid, the lag counter tracks real lateness and only skips when a frame is a full frame late. A signed-lag change was built and measured with `fork/tests/test_frame_drop.py`: 0 skipped frames in 30 s with and without it, also with a random 0–25 ms load per frame. Dropped. | `editors/screen/screen_ops.cc:6626-6645` | None needed. | – | – |
 | T3 | **"Sync to Audio" reads a clock that moves in steps of tens of ms**, so frames repeat or skip. It is used even with no sound strips, and it is the default sync mode for scenes created from built-in defaults, so a file can be in this mode unnoticed. | `editors/screen/screen_ops.cc:6604-6607`; `blenkernel/intern/sound.cc:1266-1283`; `extern/audaspace/` SoftwareDevice and WASAPIDevice | Interpolate the audio clock between updates, or drive frames from the timer and use audio only for drift. | M | Stability |
 | T4 | **Vulkan picks its present mode itself** (Mailbox, else FIFO) and waits for a swapchain image before drawing. On drivers that fall back to FIFO, that wait can run to the next refresh. Vulkan is the default backend on Windows. | `intern/ghost/intern/GHOST_ContextVK.cc:1013-1062, 1343-1386`; `windowmanager/intern/wm_draw.cc:1746` | Acquire after recording; add a present-mode option for tests. | M | Stability, average |
 | T5 | **Every window is fully composited and presented every frame**, even windows not showing the animation. Each present can wait on its own refresh. | `editors/screen/screen_ops.cc:6455-6493, 6750-6777`; `windowmanager/intern/wm_draw.cc:1187-1233, 1728-1756` | Only redraw windows where something was tagged. | S | Both, with several windows |
@@ -85,6 +85,6 @@ Each test confirms or rules out one suspect. Change one thing at a time.
 
 ## Suggested patches from this survey
 
-Small, low-risk, no add-on-visible change: **T8** (autosave during playback), **T2** (frame
+Small, low-risk, no add-on-visible change: **T8** (autosave during playback, done), ~~T2~~ (frame
 dropping), **T5** (extra windows), **P1a** (empty slot), **P8**. Then **P1b** and **P2**.
 **P1c** and **T1** are the large ones and need the measurements first.
