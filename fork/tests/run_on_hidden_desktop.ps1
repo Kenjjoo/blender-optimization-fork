@@ -92,8 +92,17 @@ public static class HiddenDesktop {
 }
 '@
 
+# The program gets its own temporary folder, unless the caller sets one. Blender writes its
+# "Recover Last Session" file (quit.blend) to the temporary folder when it quits; with the
+# user's own folder a test run would replace the session saved by their real Blender.
+$testTemp = Join-Path ([IO.Path]::GetTempPath()) 'blender_fork_tests'
+New-Item -ItemType Directory -Force -Path $testTemp | Out-Null
+foreach ($name in 'TEMP', 'TMP') {
+  if (-not $Environment.ContainsKey($name)) { $Environment[$name] = $testTemp }
+}
+
 $saved = @{}
-foreach ($key in $Environment.Keys) {
+foreach ($key in @($Environment.Keys)) {
   $saved[$key] = [Environment]::GetEnvironmentVariable($key)
   [Environment]::SetEnvironmentVariable($key, [string]$Environment[$key])
 }
