@@ -2522,9 +2522,9 @@ static wmOperatorStatus wm_exit_blender_invoke(bContext *C,
 
 static void WM_OT_quit_blender(wmOperatorType *ot)
 {
-  ot->name = "Quit Flow Engine";
+  ot->name = "Quit FLOW Engine";
   ot->idname = "WM_OT_quit_blender";
-  ot->description = "Quit Flow Engine";
+  ot->description = "Quit FLOW Engine";
 
   ot->invoke = wm_exit_blender_invoke;
   ot->exec = wm_exit_blender_exec;

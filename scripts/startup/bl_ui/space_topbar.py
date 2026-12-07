@@ -114,7 +114,7 @@ class TOPBAR_MT_editor_menus(Menu):
         if getattr(context.area, "show_menus", False):
             layout.menu("TOPBAR_MT_blender", text="", icon='BLENDER')
         else:
-            layout.menu("TOPBAR_MT_blender", text="Flow Engine")
+            layout.menu("TOPBAR_MT_blender", text="FLOW Engine")
 
         layout.menu("TOPBAR_MT_file")
         layout.menu("TOPBAR_MT_edit")
@@ -129,7 +129,7 @@ class TOPBAR_MT_editor_menus(Menu):
 
 
 class TOPBAR_MT_blender(Menu):
-    bl_label = "Flow Engine"
+    bl_label = "FLOW Engine"
 
     def draw(self, _context):
         layout = self.layout

@@ -1,6 +1,6 @@
 # Trying the test build
 
-Flow Engine is an unofficial, experimental build based on Blender 5.3.1 for Windows 11 (64-bit).
+FLOW Engine is an unofficial, experimental fork of Blender 5.3.1 for Windows 11 (64-bit).
 It is not made or supported by the Blender Foundation. Please do not report problems with it to
 blender.org; report them [here](https://github.com/Kenjjoo/blender-optimization-fork/issues).
 

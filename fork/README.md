@@ -1,4 +1,4 @@
-# Flow Engine: project notes
+# FLOW Engine: project notes
 
 **Status: very early stage.** Two small changes are implemented (see "Fork changes" below). The `perf` branch is stock
 Blender 5.3 plus those changes, this `fork/` folder, `.lfsconfig`, `CLAUDE.md` and the GitHub readme.

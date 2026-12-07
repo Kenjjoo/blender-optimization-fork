@@ -1,5 +1,5 @@
 @echo off
-rem ===== Flow Engine: shared settings =====
+rem ===== FLOW Engine: shared settings =====
 rem Paths are derived from where this script lives (<SRC>\fork\scripts), so
 rem nothing needs editing. The source path must NOT contain spaces
 rem (Blender's build does not support them).

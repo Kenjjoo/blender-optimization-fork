@@ -609,8 +609,8 @@ static ui::Block *wm_block_about_create(bContext *C, ARegion *region, void * /*a
   ui::Layout &col = layout.column(true);
 
   /* Fork: branding. */
-  uiItemL_ex(&col, "Flow Engine", ICON_NONE, true, false);
-  uiItemL_ex(&col, "Unofficial build based on Blender", ICON_NONE, false, false);
+  uiItemL_ex(&col, "FLOW Engine", ICON_NONE, true, false);
+  uiItemL_ex(&col, "A Fork of Blender (unofficial build)", ICON_NONE, false, false);
 
   MenuType *mt = WM_menutype_find("WM_MT_splash_about", true);
   if (mt) {
@@ -633,7 +633,7 @@ static wmOperatorStatus wm_splash_about_invoke(bContext *C,
 
 void WM_OT_splash_about(wmOperatorType *ot)
 {
-  ot->name = "About Flow Engine";
+  ot->name = "About FLOW Engine";
   ot->idname = "WM_OT_splash_about";
   ot->description = "Open a window with information about Blender";
 

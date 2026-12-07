@@ -598,7 +598,7 @@ static void wm_window_title_text(wmWindowManager *wm,
     }
     else {
       /* Fork: branding. */
-      win_title.append(StringRef("Flow Engine"));
+      win_title.append(StringRef("FLOW Engine"));
     }
     return;
   }
@@ -693,7 +693,7 @@ static void wm_window_title_text(wmWindowManager *wm,
   wm_window_title_project_append(win_title);
 
   /* Fork: branding. The Blender version it is based on stays visible. */
-  win_title.append(StringRef(" — Flow Engine (Blender "));
+  win_title.append(StringRef(" — FLOW Engine (Blender "));
   win_title.append(StringRef(BKE_blender_version_string()));
   win_title.append(StringRef(")"));
 }

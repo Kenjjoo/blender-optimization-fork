@@ -23,7 +23,7 @@ a full rebuild of the Outliner (7.4 ms on its own in this scene).
 
 - Scene: the production test scene (two characters, 40,518 drivers, 17,468 shape keys,
   2.9 million vertices), its own layout with three 3D viewports, 24 fps, "Play Every Frame".
-- Build: Flow Engine with all options on.
+- Build: FLOW Engine with all options on.
 - Each run: load the scene, disable one add-on **for that run only** (preferences are not
   saved), play for 12 seconds, record the frame timing log.
 - Runs are on a separate invisible desktop, one at a time.

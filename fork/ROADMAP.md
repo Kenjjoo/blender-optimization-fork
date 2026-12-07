@@ -1,4 +1,4 @@
-# Flow Engine roadmap
+# FLOW Engine roadmap
 
 The plan is a long series of small, measured, separable changes. It is not a rewrite.
 Every change must keep Blender's results identical, keep add-ons working, and have an off switch.

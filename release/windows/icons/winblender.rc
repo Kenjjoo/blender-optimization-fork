@@ -24,11 +24,11 @@ BEGIN
     BEGIN
       VALUE "FileVersion", BLEN_VER_RC_STR
       VALUE "ProductVersion", BLEN_VER_RC_STR
-      VALUE "CompanyName", "Flow Engine (unofficial build based on Blender)"
-      VALUE "FileDescription", "Flow Engine"
+      VALUE "CompanyName", "FLOW Engine (unofficial fork of Blender)"
+      VALUE "FileDescription", "FLOW Engine"
       VALUE "LegalCopyright", "GPLv3 (Blender Foundation)"
       VALUE "OriginalFilename", "blender.exe"
-      VALUE "ProductName", "Flow Engine"
+      VALUE "ProductName", "FLOW Engine"
     END
   END
   BLOCK "VarFileInfo"
