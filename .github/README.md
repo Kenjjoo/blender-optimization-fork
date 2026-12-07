@@ -5,6 +5,8 @@ FLOW Engine
 Blender overall, without changing what it produces. The current work is viewport playback on
 heavy character scenes; hair and rendering are next.
 
+Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
+
 > [!NOTE]
 > **Early stage.** Windows only so far, tested on one machine and one production scene.
 > Not affiliated with or endorsed by the Blender Foundation.
