@@ -588,7 +588,9 @@ static ui::Block *wm_block_about_create(bContext *C, ARegion *region, void * /*a
   constexpr bool show_color = false;
   const float size = 0.2f * dialog_width;
 
-  ImBuf *ibuf = ui::svg_icon_bitmap(ICON_BLENDER_LOGO_LARGE, size, show_color);
+  /* Fork: branding. The About box of this build does not show the Blender logo. */
+  ImBuf *ibuf = nullptr;
+  UNUSED_VARS(size, show_color);
 
   if (ibuf) {
     const bTheme *btheme = ui::theme::theme_get();
