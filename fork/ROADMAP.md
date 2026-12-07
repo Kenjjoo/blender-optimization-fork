@@ -96,7 +96,6 @@ No measurements yet. The first step is a timing breakdown of a real render.
 | Item | Size | Basis |
 |---|---|---|
 | Mesh and hair export to Cycles in parallel | Medium | Surveyed |
-| Cycles: volume preparation of a procedural volume shader costs a fixed few seconds per object (a 128-cell grid, 16 shader samples per cell) and shows no progress | Small to medium | Measured on stock 5.3.1: 0.5 s with a simple shader, 2.6 s with a heavy one. The reported stall of minutes did not reproduce |
 | Keep the GPU device and textures between frames by default | Medium | Surveyed |
 | Only re-convert materials that changed | Medium | Surveyed |
 | Motion blur: drop the discarded extra evaluation | Small to medium | Surveyed |
