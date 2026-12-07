@@ -96,6 +96,7 @@ No measurements yet. The first step is a timing breakdown of a real render.
 | Item | Size | Basis |
 |---|---|---|
 | Mesh and hair export to Cycles in parallel | Medium | Surveyed |
+| Cycles: volume preparation runs on one core and can take minutes before the first sample, with fine procedural volume shaders | Unknown | Reported by the user on 5.3.0, one clean timing; not yet reproduced on the 5.3.1 base |
 | Keep the GPU device and textures between frames by default | Medium | Surveyed |
 | Only re-convert materials that changed | Medium | Surveyed |
 | Motion blur: drop the discarded extra evaluation | Small to medium | Surveyed |
