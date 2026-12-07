@@ -82,6 +82,7 @@ More
 | | |
 |---|---|
 | [fork/ROADMAP.md](../fork/ROADMAP.md) | What is done, in progress, queued and planned |
+| [fork/TESTING.md](../fork/TESTING.md) | Trying a test build: install, switching changes off, what to report |
 | [fork/README.md](../fork/README.md) | Goals, rules, list of options, how to roll back |
 | [fork/plans/05_playback_work_log.md](../fork/plans/05_playback_work_log.md) | Every change: what, why, how it was tested, the numbers |
 | [fork/TEST_SYSTEM.md](../fork/TEST_SYSTEM.md) | Hardware, driver and how measurements are taken |
