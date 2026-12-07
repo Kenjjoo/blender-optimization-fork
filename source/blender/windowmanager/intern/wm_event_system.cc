@@ -76,6 +76,7 @@
 #include "UI_view2d.hh"
 
 #include "WM_api.hh"
+#include "WM_fork.hh"
 #include "WM_keymap.hh"
 #include "WM_message.hh"
 #include "WM_toolsystem.hh"
@@ -379,8 +380,26 @@ static void wm_event_add_notifier_intern(wmWindowManager *wm,
   });
 }
 
+/** Fork: see #WM_fork_redraw_notifiers_suppress_set. */
+static thread_local bool fork_redraw_notifiers_suppressed = false;
+
+bool WM_fork_redraw_notifiers_suppress_set(const bool suppress)
+{
+  const bool previous = fork_redraw_notifiers_suppressed;
+  fork_redraw_notifiers_suppressed = suppress;
+  return previous;
+}
+
 void WM_event_add_notifier_ex(wmWindowManager *wm, const wmWindow *win, uint type, void *reference)
 {
+  if (fork_redraw_notifiers_suppressed) {
+    /* Keep what #wm_event_do_notifiers itself acts on. */
+    const uint category = type & NOTE_CATEGORY;
+    const bool is_frame_change = (category == NC_SCENE) && ((type & NOTE_DATA) == ND_FRAME);
+    if (!ELEM(category, NC_WM, NC_SCREEN, NC_WORKSPACE) && !is_frame_change) {
+      return;
+    }
+  }
   if (wm == nullptr) {
     /* There may be some cases where e.g. `G_MAIN` is not actually the real current main, but some
      * other temporary one (e.g. during liboverride processing over linked data), leading to null

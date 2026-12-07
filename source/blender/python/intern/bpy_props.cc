@@ -22,6 +22,7 @@
 
 #include "BLI_array.hh"
 #include "BLI_listbase.hh"
+#include "BLI_memory_utils.hh"
 #include "BLI_utildefines.hh"
 
 #include "bpy_capi_utils.hh"
@@ -29,6 +30,8 @@
 #include "bpy_rna.hh"
 
 #include "RNA_access.hh"
+
+#include "WM_fork.hh"
 #include "RNA_define.hh" /* for defining our own rna */
 #include "RNA_enum_types.hh"
 #include "RNA_prototypes.hh"
@@ -711,6 +714,11 @@ static void bpy_prop_array_matrix_swap_row_column_vn(float *values,
 /* callbacks */
 static void bpy_prop_update_fn(bContext *C, PointerRNA *ptr, PropertyRNA *prop)
 {
+  /* Fork (option `python_unchanged_write_no_redraw`): whatever the Python update function does
+   * sends its notifications as usual, also when the write that called it changed nothing. */
+  const bool fork_previous = WM_fork_redraw_notifiers_suppress_set(false);
+  BLI_SCOPED_DEFER([&]() { WM_fork_redraw_notifiers_suppress_set(fork_previous); });
+
   PyGILState_STATE gilstate;
   bpy_context_set(C, &gilstate);
   const bool is_write_ok = pyrna_write_check();

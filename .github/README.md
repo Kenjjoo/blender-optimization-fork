@@ -39,6 +39,7 @@ Each row compares official Blender 5.3 with this fork on the same file and machi
 | **Corrective Smooth** runs on all CPU cores instead of one | 31.9 ms | 21.0 ms |
 | **Shape keys** are mixed in one parallel pass instead of one per key | 21.0 ms | 20.6 ms |
 | **Custom properties** on a mesh are no longer copied and freed every frame | 20.6 ms | 17.9 ms |
+| **An add-on that re-applies its settings on every frame** no longer makes every editor redraw (time to draw one frame) | about 22 ms | about 10.5 ms |
 
 **Character with particle hair** (time for one pose update, each change added to the one above):
 

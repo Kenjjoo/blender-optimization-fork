@@ -70,7 +70,8 @@ the step by step timings; the remaining small items above are each around 1 ms o
 | Item | Size | Basis |
 |---|---|---|
 | Rig animation step runs on one core | Medium | Measured |
-| An add-on writing a property redraws every editor | Medium | Measured |
+| An add-on writing a property redraws every editor | **Done** for unchanged values during playback | Measured |
+| Hair cards: heavy hair-card hairstyles slow the viewport (transparency is a guess, not measured) | Unknown | Reported by the user, test file available |
 | Reuse GPU buffers when only positions change | Large | Measured cost |
 | Posing a rig re-runs every driver on it | Large | Surveyed |
 | Skip steps whose inputs did not change | Large | Surveyed |

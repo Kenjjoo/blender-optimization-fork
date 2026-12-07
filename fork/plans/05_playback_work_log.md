@@ -872,3 +872,94 @@ Fix: the UV maps are now part of what the kept coordinates depend on, so a UV ed
 them. With the fix all 85 states match stock. The difference was far below anything visible,
 but it was a difference, and it was in the published fork from entry 15 until now.
 `test_orco_cache.py` did not include a UV edit; the new test does.
+
+## Entry 21: add-on property writes no longer redraw every editor (`python_unchanged_write_no_redraw`)
+
+### The problem (measured in entries 13 and 14)
+
+Photographer's frame handler applies its camera settings again on every frame. Each of those
+property writes asks all editors to redraw, also when the value written is the value the
+property already had. In the production scene that made the Outliner, the Properties editor
+and the headers redraw on every frame of playback: about 11 ms of drawing per frame.
+
+### The change
+
+While animation is playing (or the timeline is scrubbed), a property write from Python
+remembers the value before the write and compares it with the value after. When nothing
+changed, the update runs without the redraw notifications.
+
+What still runs, exactly as in stock:
+
+- the property's update function, also one written in Python by an add-on,
+- message bus notifications (`bpy.msgbus` subscribers),
+- the dependency graph tags, so a script that writes a value to itself to force an update
+  keeps working,
+- notifications the window manager itself acts on (file, screen, workspace, frame change),
+- everything a Python update function does itself, including the redraws it causes.
+
+What is dropped: the redraw request built into the property, the whole-window redraw that
+every custom and add-on property sends, and redraw requests sent from inside a built-in
+update function.
+
+Limits, on purpose:
+
+- Only while animation plays. Outside playback nothing changes.
+- Only booleans, integers, floats and enums, single or in arrays of up to 32. Strings,
+  pointers and collections always count as changed.
+- Only writes of the form `object.property = value`, `object.property[i] = value` and writes
+  through vectors, colours and rotations. `foreach_set`, operators and direct custom property
+  access (`object["name"] = value`) are untouched.
+- A write whose built-in update function rebuilds scene relations (for example
+  `hide_render`) still redraws the Outliner. That is a structure change in Blender and is left
+  alone.
+
+What an add-on can notice: during playback, a panel that showed something not stored in a
+property, and that relied on an unchanged write to be redrawn, is drawn less often. No such
+case is known among the installed add-ons.
+
+Code: `python/intern/bpy_rna.cc` (class `ForkPyWrite`), `makesrna/intern/rna_access.cc`,
+`windowmanager/intern/wm_event_system.cc`, `python/intern/bpy_props.cc`, and two small
+headers, `RNA_fork.hh` and `WM_fork.hh`, so the widely included headers stay untouched.
+
+### Behaviour check
+
+`fork/tests/test_python_unchanged_write.py`, in a window on an invisible desktop, default
+layout (3D viewport, Outliner, Properties editor, Timeline). A frame handler writes eleven
+properties during playback, 60 frames per phase.
+
+| Per 60 frames | Option off | Option on |
+|---|---|---|
+| Unchanged values: Python update function calls | 180 | 180 |
+| Unchanged values: message bus notifications | 59 | 59 |
+| Unchanged values: Properties editor drawn | 59 | 0 |
+| Unchanged values: Outliner drawn | 59 | 59 (from `hide_render` alone; 0 for each of the other ten writes) |
+| Changing values: Properties editor drawn | 60 | 59 |
+| Changing values: Outliner drawn | 60 | 60 |
+| No writes: Properties editor and Outliner drawn | 1 | 1 |
+| Property values at the end | – | identical |
+
+Each of the eleven writes was also run alone with the option on: ten cause no editor redraw,
+`hide_render` redraws the Outliner.
+
+### Results on the production scene
+
+`fork/tests/play_real_scene.py`, the file's own layout and add-ons, 30 s, "Play Every Frame",
+two runs each. The PC was in use during these runs, so the frame rates are noisy; the drawing
+time is the figure to compare.
+
+| | Evaluate | Draw | Frame rate |
+|---|---|---|---|
+| Option off, run 1 | 20.8 ms | 22.5 ms | 19.3 fps |
+| Option off, run 2 | 19.8 ms | 21.3 ms | 20.6 fps |
+| Option on, run 1 | 19.6 ms | 11.8 ms | 22.0 fps |
+| Option on, run 2 | 19.3 ms | 9.4 ms | 24.0 fps (the target) |
+
+Drawing drops by about 11 ms per frame, the same amount as removing Photographer's handler
+did in entry 14, with the add-on left enabled. Evaluation is unchanged: the second evaluation
+pass the handler causes is still there (about 2.6 ms, entry 14), because the dependency graph
+tags are kept on purpose.
+
+The scene file was not modified (same size and date after the runs).
+
+Not done: a comparison of screenshots with the option on and off, and a clean frame rate
+measurement on an idle PC.

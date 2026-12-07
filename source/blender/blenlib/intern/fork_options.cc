@@ -28,6 +28,7 @@ static const char *option_names[] = {
     "particle_share_tessfaces",
     "subdiv_reuse_structure",
     "particle_keep_tessfaces",
+    "python_unchanged_write_no_redraw",
 };
 
 const char *option_name(const Option option)

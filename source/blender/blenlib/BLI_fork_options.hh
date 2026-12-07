@@ -48,6 +48,8 @@ enum class Option {
   SubdivReuseStructure = 10,
   /** A particle system keeps the emitter's legacy face data while the emitter's structure stays. */
   ParticleKeepTessfaces = 11,
+  /** During playback, a Python write that leaves a value unchanged does not redraw editors. */
+  PythonUnchangedWriteNoRedraw = 12,
 };
 
 /**

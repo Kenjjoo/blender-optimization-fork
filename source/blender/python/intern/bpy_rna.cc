@@ -24,6 +24,7 @@
 
 #include "BLI_alloca.hh"
 #include "BLI_dynstr.hh"
+#include "BLI_fork_options.hh"
 #include "BLI_listbase.hh"
 #include "BLI_math_rotation_c.hh"
 #include "BLI_path_utils.hh"
@@ -48,6 +49,7 @@
 
 #include "RNA_access.hh"
 #include "RNA_define.hh" /* RNA_def_property_free_identifier */
+#include "RNA_fork.hh"
 #include "RNA_enum_types.hh"
 #include "RNA_prototypes.hh"
 
@@ -68,6 +70,8 @@
 #include "BKE_node.hh"
 
 #include "DEG_depsgraph_query.hh"
+
+#include "ED_screen.hh"
 
 #include "../generic/idprop_py_api.hh" /* For IDprop lookups. */
 #include "../generic/idprop_py_ui_api.hh"
@@ -569,6 +573,116 @@ static int deferred_register_prop(StructRNA *srna, PyObject *key, PyObject *item
 
 namespace blender {
 
+/**
+ * Fork (option `python_unchanged_write_no_redraw`).
+ *
+ * Every property write from Python asks all editors to redraw, also when the value written is
+ * the value the property already had. An add-on that sets its settings again on every frame
+ * (from a frame-change handler) therefore makes every editor redraw on every frame of playback,
+ * the Outliner and the Properties editor included.
+ *
+ * While animation is playing, this remembers the value before the write and compares it with
+ * the value after. When nothing changed, the update runs without the redraw notifications.
+ * The property's update function (also one written in Python), the message bus and the
+ * dependency graph tags run as usual, so scripts that write a value to itself to force an
+ * update keep working.
+ *
+ * Only booleans, integers, floats and enums, single or in small arrays, are compared. Anything
+ * else counts as changed.
+ */
+class ForkPyWrite {
+  PointerRNA *ptr_ = nullptr;
+  PropertyRNA *prop_ = nullptr;
+  int size_ = 0;
+  char before_[128];
+
+  /** \return the number of bytes written to \a r_value, 0 when the value is not comparable. */
+  static int value_get(PointerRNA *ptr, PropertyRNA *prop, char r_value[128])
+  {
+    const PropertyType type = RNA_property_type(prop);
+    if (RNA_property_array_check(prop)) {
+      const int length = RNA_property_array_length(ptr, prop);
+      if (length <= 0 || length > 32) {
+        return 0;
+      }
+      switch (type) {
+        case PROP_BOOLEAN:
+          RNA_property_boolean_get_array(ptr, prop, reinterpret_cast<bool *>(r_value));
+          return length * int(sizeof(bool));
+        case PROP_INT:
+          RNA_property_int_get_array(ptr, prop, reinterpret_cast<int *>(r_value));
+          return length * int(sizeof(int));
+        case PROP_FLOAT:
+          RNA_property_float_get_array(ptr, prop, reinterpret_cast<float *>(r_value));
+          return length * int(sizeof(float));
+        default:
+          return 0;
+      }
+    }
+    switch (type) {
+      case PROP_BOOLEAN: {
+        const bool value = RNA_property_boolean_get(ptr, prop);
+        memcpy(r_value, &value, sizeof(value));
+        return sizeof(value);
+      }
+      case PROP_INT: {
+        const int value = RNA_property_int_get(ptr, prop);
+        memcpy(r_value, &value, sizeof(value));
+        return sizeof(value);
+      }
+      case PROP_FLOAT: {
+        const float value = RNA_property_float_get(ptr, prop);
+        memcpy(r_value, &value, sizeof(value));
+        return sizeof(value);
+      }
+      case PROP_ENUM: {
+        const int value = RNA_property_enum_get(ptr, prop);
+        memcpy(r_value, &value, sizeof(value));
+        return sizeof(value);
+      }
+      default:
+        return 0;
+    }
+  }
+
+ public:
+  /** Call before the value is written. \a ptr may be null, then nothing is remembered. */
+  ForkPyWrite(PointerRNA *ptr, PropertyRNA *prop)
+  {
+    if (ptr == nullptr || !RNA_property_update_check(prop) ||
+        !fork::option_enabled(fork::Option::PythonUnchangedWriteNoRedraw))
+    {
+      return;
+    }
+    const bContext *C = BPY_context_get();
+    const wmWindowManager *wm = C ? CTX_wm_manager(C) : nullptr;
+    if (wm == nullptr || ED_screen_animation_playing(wm) == nullptr) {
+      return;
+    }
+    ptr_ = ptr;
+    prop_ = prop;
+    size_ = value_get(ptr, prop, before_);
+  }
+
+  /** Call after the value was written, in place of #RNA_property_update. */
+  void update()
+  {
+    if (size_ != 0) {
+      char after[128];
+      if (value_get(ptr_, prop_, after) == size_ && memcmp(before_, after, size_t(size_)) == 0) {
+        RNA_property_update_fork_no_redraw(BPY_context_get(), ptr_, prop_);
+        return;
+      }
+    }
+    RNA_property_update(BPY_context_get(), ptr_, prop_);
+  }
+
+  bool is_active() const
+  {
+    return ptr_ != nullptr;
+  }
+};
+
 static PyObject *pyrna_prop_array_subscript_slice(BPy_PropertyArrayRNA *self,
                                                   PointerRNA *ptr,
                                                   PropertyRNA *prop,
@@ -654,8 +768,12 @@ static int mathutils_rna_vector_set(BaseMathObject *bmo, int subtype)
     }
   }
 
+  ForkPyWrite fork_write(&self->ptr.value(), self->prop);
   RNA_property_float_set_array(&self->ptr.value(), self->prop, bmo->data);
-  if (RNA_property_update_check(self->prop)) {
+  if (fork_write.is_active()) {
+    fork_write.update();
+  }
+  else if (RNA_property_update_check(self->prop)) {
     RNA_property_update(BPY_context_get(), &self->ptr.value(), self->prop);
   }
 
@@ -713,10 +831,14 @@ static int mathutils_rna_vector_set_index(BaseMathObject *bmo, int /*subtype*/, 
     return -1;
   }
 
+  ForkPyWrite fork_write(&self->ptr.value(), self->prop);
   RNA_property_float_clamp(&self->ptr.value(), self->prop, &bmo->data[index]);
   RNA_property_float_set_index(&self->ptr.value(), self->prop, index, bmo->data[index]);
 
-  if (RNA_property_update_check(self->prop)) {
+  if (fork_write.is_active()) {
+    fork_write.update();
+  }
+  else if (RNA_property_update_check(self->prop)) {
     RNA_property_update(BPY_context_get(), &self->ptr.value(), self->prop);
   }
 
@@ -773,9 +895,13 @@ static int mathutils_rna_matrix_set(BaseMathObject *bmo, int /*subtype*/)
   }
 
   /* Can ignore clamping here. */
+  ForkPyWrite fork_write(&self->ptr.value(), self->prop);
   RNA_property_float_set_array(&self->ptr.value(), self->prop, bmo->data);
 
-  if (RNA_property_update_check(self->prop)) {
+  if (fork_write.is_active()) {
+    fork_write.update();
+  }
+  else if (RNA_property_update_check(self->prop)) {
     RNA_property_update(BPY_context_get(), &self->ptr.value(), self->prop);
   }
   return 0;
@@ -1692,6 +1818,9 @@ static int pyrna_py_to_prop(PointerRNA *ptr,
                             const char *error_prefix,
                             PyObject **r_value_coerce)
 {
+  /* Fork: only for a write to the property itself, not to a function parameter buffer. */
+  ForkPyWrite fork_write(data ? nullptr : ptr, prop);
+
   /* XXX hard limits should be checked here. */
   const int type = RNA_property_type(prop);
 
@@ -2287,7 +2416,10 @@ static int pyrna_py_to_prop(PointerRNA *ptr,
   }
 
   /* Run RNA property functions. */
-  if (RNA_property_update_check(prop)) {
+  if (fork_write.is_active()) {
+    fork_write.update();
+  }
+  else if (RNA_property_update_check(prop)) {
     RNA_property_update(BPY_context_get(), ptr, prop);
   }
 
@@ -2305,6 +2437,7 @@ static int pyrna_py_to_prop_array_index(BPy_PropertyArrayRNA *self, int index, P
   int ret = 0;
   PointerRNA *ptr = &self->ptr.value();
   PropertyRNA *prop = self->prop;
+  ForkPyWrite fork_write(ptr, prop);
 
   const int totdim = RNA_property_array_dimension(ptr, prop, nullptr);
 
@@ -2365,7 +2498,10 @@ static int pyrna_py_to_prop_array_index(BPy_PropertyArrayRNA *self, int index, P
   }
 
   /* Run RNA property functions. */
-  if (RNA_property_update_check(prop)) {
+  if (fork_write.is_active()) {
+    fork_write.update();
+  }
+  else if (RNA_property_update_check(prop)) {
     RNA_property_update(BPY_context_get(), ptr, prop);
   }
 

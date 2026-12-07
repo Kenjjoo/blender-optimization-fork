@@ -51,6 +51,7 @@
 #include "DEG_depsgraph_build.hh"
 
 #include "RNA_access.hh"
+#include "RNA_fork.hh"
 #include "RNA_define.hh"
 #include "RNA_enum_types.hh"
 #include "RNA_path.hh"
@@ -60,6 +61,7 @@
 #include "UI_resources.hh"
 
 #include "WM_api.hh"
+#include "WM_fork.hh"
 #include "WM_message.hh"
 
 /* flush updates */
@@ -2533,14 +2535,23 @@ bool RNA_property_path_from_ID_check(PointerRNA *ptr, PropertyRNA *prop)
   return ret;
 }
 
-static void rna_property_update(
-    bContext *C, Main *bmain, Scene *scene, PointerRNA *ptr, PropertyRNA *prop)
+static void rna_property_update(bContext *C,
+                                Main *bmain,
+                                Scene *scene,
+                                PointerRNA *ptr,
+                                PropertyRNA *prop,
+                                /* Fork: see #RNA_property_update_fork_no_redraw. */
+                                const bool fork_no_redraw = false)
 {
   const bool is_rna = (prop->magic == RNA_MAGIC);
   prop = rna_ensure_property(prop);
 
   if (is_rna) {
     if (prop->update) {
+      /* Fork: the update function runs, the redraws it asks for are dropped. A Python update
+       * function lifts this again for what it does itself, see #bpy_prop_update_fn. */
+      const bool fork_previous = fork_no_redraw ? WM_fork_redraw_notifiers_suppress_set(true) :
+                                                  false;
       /* ideally no context would be needed for update, but there's some
        * parts of the code that need it still, so we have this exception */
       if (prop->flag & PROP_CONTEXT_UPDATE) {
@@ -2556,13 +2567,16 @@ static void rna_property_update(
       else {
         prop->update(bmain, scene, ptr);
       }
+      if (fork_no_redraw) {
+        WM_fork_redraw_notifiers_suppress_set(fork_previous);
+      }
     }
 
 #if 1
     /* TODO(@ideasman42): Should eventually be replaced entirely by message bus (below)
      * for now keep since copy-on-eval, bugs are hard to track when we have other missing updates.
      */
-    if (prop->noteflag) {
+    if (prop->noteflag && !fork_no_redraw) {
       WM_main_add_notifier(prop->noteflag, ptr->owner_id);
     }
 #endif
@@ -2624,17 +2638,19 @@ static void rna_property_update(
       DEG_relations_tag_update(bmain);
     }
 
-    WM_main_add_notifier(NC_WINDOW, nullptr);
-    if (ptr->owner_id) {
-      WM_main_add_notifier(NC_ID | NA_EDITED, nullptr);
-    }
-    /* Not nice as well, but the only way to make sure material preview
-     * is updated with custom nodes.
-     */
-    if ((prop->flag & PROP_IDPROPERTY) != 0 && (ptr->owner_id != nullptr) &&
-        (ptr->owner_id->id_type() == ID_NT))
-    {
-      WM_main_add_notifier(NC_MATERIAL | ND_SHADING, nullptr);
+    if (!fork_no_redraw) {
+      WM_main_add_notifier(NC_WINDOW, nullptr);
+      if (ptr->owner_id) {
+        WM_main_add_notifier(NC_ID | NA_EDITED, nullptr);
+      }
+      /* Not nice as well, but the only way to make sure material preview
+       * is updated with custom nodes.
+       */
+      if ((prop->flag & PROP_IDPROPERTY) != 0 && (ptr->owner_id != nullptr) &&
+          (ptr->owner_id->id_type() == ID_NT))
+      {
+        WM_main_add_notifier(NC_MATERIAL | ND_SHADING, nullptr);
+      }
     }
   }
 }
@@ -2648,6 +2664,11 @@ bool RNA_property_update_check(PropertyRNA *prop)
 void RNA_property_update(bContext *C, PointerRNA *ptr, PropertyRNA *prop)
 {
   rna_property_update(C, CTX_data_main(C), CTX_data_scene(C), ptr, prop);
+}
+
+void RNA_property_update_fork_no_redraw(bContext *C, PointerRNA *ptr, PropertyRNA *prop)
+{
+  rna_property_update(C, CTX_data_main(C), CTX_data_scene(C), ptr, prop, true);
 }
 
 void RNA_property_update_main(Main *bmain, Scene *scene, PointerRNA *ptr, PropertyRNA *prop)
