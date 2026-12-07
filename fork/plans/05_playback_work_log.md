@@ -963,3 +963,34 @@ The scene file was not modified (same size and date after the runs).
 
 Not done: a comparison of screenshots with the option on and off, and a clean frame rate
 measurement on an idle PC.
+
+## Entry 22: name and icon of the build ("Flow Engine")
+
+Public test builds must not present themselves as official Blender, so the places where the
+program identifies itself now say Flow Engine. Nothing an add-on or a file depends on changed.
+
+| Place | Before | Now |
+|---|---|---|
+| Window title | `file — Blender 5.3.1` | `file — Flow Engine (Blender 5.3.1)` |
+| Program icon (taskbar, title bar, Explorer) | Blender's | the Flow Engine icon |
+| Program file properties | Blender, Blender Foundation | Flow Engine, "unofficial build based on Blender" |
+| Splash image | Blender's artwork | Flow Engine splash, "Based on Blender", "Unofficial build" |
+| About box title | Blender | Flow Engine, "Unofficial build based on Blender" |
+| Top bar application menu | Blender | Flow Engine |
+| Menu entries | About Blender, Quit Blender | About Flow Engine, Quit Flow Engine |
+
+Left as they are, on purpose:
+
+- The version number, `bpy.app.version` and everything else in the Python API.
+- The program file name `blender.exe` and the settings folder
+  (`Blender Foundation\Blender.3`), so add-ons, extensions and preferences are shared with
+  official Blender 5.3 as before.
+- The `.blend` file icon, and the many places in the interface where "Blender" names the file
+  format or a preference (for example "Blender File", "Load Factory Blender Preferences").
+- The Blender logo drawn in the About box and the small logo on the top bar menu.
+
+The icon was modelled and rendered in Blender (Cycles, CPU); the script and source images are
+kept outside the repository. Checked in background mode: program file properties and icon,
+menu and operator names, unchanged version and settings path. Not yet checked in a window:
+title bar and splash.
+
