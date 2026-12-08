@@ -14,12 +14,16 @@
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
 
+#include <cstdio>
 #include <memory>
+#include <mutex>
 #include <optional>
 
 #include <atomic>
 
+#include "BLI_fileops.hh"
 #include "BLI_fork_options.hh"
+#include "BLI_path_utils.hh"
 #include "BLI_implicit_sharing.hh"
 #include "BLI_array_utils.hh"
 #include "BLI_linklist.hh"
@@ -421,6 +425,46 @@ static void add_orco_positions(Object &ob,
   if (!layer_orco.is_empty() && layer == CD_ORCO) {
     BKE_mesh_orco_verts_transform(id_cast<Mesh *>(ob.data), layer_orco, false);
   }
+}
+
+/**
+ * Diagnostics: with the environment variable `BLENDER_FORK_ORCO_LOG` set to a file name, one
+ * line is appended per mesh update that asked for undeformed coordinates or touched the cache.
+ */
+static FILE *log_file()
+{
+  static FILE *file = []() -> FILE * {
+    const char *path = BLI_getenv("BLENDER_FORK_ORCO_LOG");
+    return (path && path[0]) ? BLI_fopen(path, "a") : nullptr;
+  }();
+  return file;
+}
+
+static void log_update(const Object &ob,
+                       const bool final_wants_orco,
+                       const bool cache_was_valid,
+                       const int stages_used,
+                       const int stages_recorded,
+                       const int64_t kept_positions,
+                       const int final_verts)
+{
+  FILE *file = log_file();
+  if (file == nullptr) {
+    return;
+  }
+  static std::mutex mutex;
+  std::lock_guard lock(mutex);
+  fprintf(file,
+          "%s final_wants_orco=%d cache_valid=%d stages_used=%d stages_recorded=%d "
+          "kept_positions=%lld final_verts=%d\n",
+          ob.id.name + 2,
+          int(final_wants_orco),
+          int(cache_was_valid),
+          stages_used,
+          stages_recorded,
+          (long long)kept_positions,
+          final_verts);
+  fflush(file);
 }
 
 }  // namespace fork_orco
@@ -1002,6 +1046,18 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
         add_orco_mesh(ob, nullptr, *mesh_deform.get_for_write(), nullptr, CD_ORCO);
       }
     }
+  }
+
+  if (fork_orco::log_file()) {
+    const Array<float3> *kept = fork_orco_cached_positions();
+    const Mesh *final_mesh = geometry_set.get_mesh();
+    fork_orco::log_update(ob,
+                          (final_datamask.vmask & CD_MASK_ORCO) != 0,
+                          fork_orco_hit != nullptr,
+                          fork_orco_hit ? fork_orco_stage : 0,
+                          fork_orco_new ? int(fork_orco_new->stages.size()) : 0,
+                          kept ? kept->size() : 0,
+                          final_mesh ? final_mesh->verts_num : 0);
   }
 
   /* Fork: keep the recorded undeformed positions for the next evaluation. */

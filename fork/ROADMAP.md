@@ -30,6 +30,7 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 
 | Item | Why |
 |---|---|
+| Put the Cycles GPU kernels into the build (work log entry 24) | Test builds 1 and 2 render Cycles on the CPU only |
 | Find a scene that triggers the "last modifier" problem (work log entry 23) | The fix is in, but the current check does not trigger the problem even on test build 1 |
 
 ## Queued

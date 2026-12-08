@@ -1107,3 +1107,74 @@ time each add-on's own handlers take per frame. It also lists handler functions 
 registered more than once. Checked in background mode on the fork and the stock copy, and
 used once by a tester in a window.
 
+## Entry 24: measurements of 2026-12-08 (redraw fix, render, missing GPU kernels)
+
+### Redraw fix, clean run
+
+Production scene, `play_real_scene.py`, invisible desktop, 30 s, "Play Every Frame", PC idle.
+Target frame rate of the scene: 24 fps.
+
+| | Evaluate | Draw | Frame rate |
+|---|---|---|---|
+| All fork options off (stock behaviour) | 34.3 ms | 26.7 ms | 16.0 fps |
+| All on except `python_unchanged_write_no_redraw`, run 1 | 19.0 ms | 22.7 ms | 23.0 fps |
+| All on except `python_unchanged_write_no_redraw`, run 2 | 19.2 ms | 23.1 ms | 22.3 fps |
+| All on, run 1 | 19.0 ms | 11.7 ms | 24.0 fps (the target) |
+| All on, run 2 | 18.7 ms | 11.4 ms | 24.0 fps (the target) |
+
+With everything on, evaluation and drawing together take about 30.5 ms of the 41.7 ms a frame
+has at 24 fps. Playback does not run faster than the scene's frame rate, so 24.0 is "fast
+enough", not the machine's limit. The scene file was not modified.
+
+### The fork builds cannot render with Cycles on the GPU
+
+Found while measuring a render: the log says "Neither precompiled kernels nor CUDA compiler
+was found, unable to use CUDA" and "Using AVX2 CPU kernels". The build folder has no
+`5.3/scripts/addons_core/cycles/lib`, which in official Blender holds the precompiled GPU
+kernels (CUDA, OptiX, HIP). The build configuration has `WITH_CYCLES_CUDA_BINARIES=OFF`,
+because compiling those kernels needs the CUDA toolkit and the OptiX SDK, which are not
+installed here.
+
+Consequence: **test builds 1 and 2 render Cycles on the CPU**, whatever device is selected.
+The viewport, EEVEE and everything measured so far are not affected. Testers have not been
+told yet.
+
+Ways to fix it, not done:
+
+- Copy the `cycles/lib` folder from the official Blender 5.3.1 release into the build. The
+  fork does not change Cycles, so the official kernels fit, but only from exactly 5.3.1: the
+  kernels of 5.3.0 predate Cycles fixes that are in the fork's source.
+- Or install the CUDA toolkit and OptiX SDK and build the kernels.
+
+### Render measurement (on the CPU, see above)
+
+`bench_render.py`, production scene, frames 100 to 102, Persistent Data off, 32 samples for
+the run (the file has 350), 1920 x 2880, PNG, compositor on.
+
+| Per frame | Time |
+|---|---|
+| Whole frame | 68.5 to 70.1 s |
+| Path tracing, 32 samples on the CPU | about 65 s |
+| Export to Cycles | 1.2 to 1.5 s |
+| Cycles scene preparation (from log timestamps, frame 100) | about 0.45 s |
+| Everything else: scene evaluation, compositor, saving | about 2 s |
+
+Outside path tracing a frame costs roughly 3.5 to 4 s here, with Persistent Data off. The
+render view layer of this scene is much lighter than what the viewport shows (about 40 MB of
+geometry). Because the run was on the CPU, the preparation figure says nothing about GPU
+upload and OptiX builds, and no comparison with Persistent Data on or with the fork switched
+off was made. The measurement has to be repeated once the build can use the GPU.
+
+Notes on the tools: `analyze_render_log.py` found the export, engine total and sampling lines.
+"Save" came out as 0.00 s, so the render handlers used do not bracket the image write; and
+the per-stage "Update statistics" block in the log needs its own parsing.
+
+### "Last modifier" check: settled why it does not trigger
+
+A diagnostic was added: with `BLENDER_FORK_ORCO_LOG=<file>`, each mesh update writes whether
+undeformed coordinates were requested for the final mesh and what the cache did. Run on the
+window check from entry 23: all 31 updates report `final_wants_orco=0`. With Subdivision as
+the last modifier nothing was requested, so nothing was kept, and the problem cannot occur in
+that check on any build. The request from Material Preview did not reach the mesh update when
+the shading was switched from a script. Whether and how the problem occurs in real use is
+still not shown; the fix stays, since it only makes the cache stricter.

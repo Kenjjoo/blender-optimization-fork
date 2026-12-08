@@ -11,6 +11,8 @@ Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
 
 > [!NOTE]
 > **Early stage.** Windows only so far, tested on one machine and one production scene.
+> The test builds so far render Cycles on the **CPU only**: the GPU kernels are missing from
+> them. The viewport and EEVEE are not affected.
 > Not affiliated with or endorsed by the Blender Foundation.
 
 Results so far
@@ -21,7 +23,7 @@ Production scene: two characters, 40,518 drivers, 17,468 shape keys, 2.9 million
 | | Official 5.3 | This fork |
 |---|---|---|
 | Time to compute one frame | 31.9 ms | 17.9 ms |
-| Viewport playback (target 24 fps) | 16.0 fps | 23.2 fps |
+| Viewport playback (target 24 fps) | 16.0 fps | 24.0 fps |
 | Result (every bone and vertex) | – | identical |
 
 Character with particle hair after a Subdivision modifier:

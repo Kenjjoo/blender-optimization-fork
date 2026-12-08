@@ -8,6 +8,11 @@ What it changes and the measured gains are on the [front page](../.github/README
 
 ## Before you start
 
+- **Cycles renders on the CPU in test builds 1 and 2.** The GPU kernels are missing from
+  these builds, so a Cycles render is much slower than in official Blender whatever device
+  is selected. The viewport, EEVEE and playback are not affected. Do not judge render speed
+  with these builds.
+
 - **Back up your files.** The build opens and saves the same `.blend` format as Blender 5.3,
   but it is a test build.
 - **It shares settings and add-ons with Blender 5.3.** If you have official Blender 5.3
