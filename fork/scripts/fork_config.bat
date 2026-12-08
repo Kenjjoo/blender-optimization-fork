@@ -34,6 +34,13 @@ rem fall back to the copy that ships with Visual Studio.
 where cmake >nul 2>&1
 if errorlevel 1 if defined VSPATH if exist "%VSPATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" set "PATH=%VSPATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%PATH%"
 
-rem Newest built blender.exe, if any (empty when nothing is built yet).
+rem The blender.exe to use (empty when nothing is built yet). FORK_BUILD_DIR, if set (full
+rem path of a build folder, see build_unattended.bat), names it explicitly. Otherwise the
+rem default MSVC build folder is used: folders with "clang" in their name are skipped, so a
+rem second (Clang) build folder never takes its place.
 set "EXE="
-for /d %%d in ("%ROOT%\build_windows_*") do if exist "%%d\bin\Release\blender.exe" set "EXE=%%d\bin\Release\blender.exe"
+if defined FORK_BUILD_DIR (
+  if exist "%FORK_BUILD_DIR%\bin\Release\blender.exe" set "EXE=%FORK_BUILD_DIR%\bin\Release\blender.exe"
+  goto :eof
+)
+for /f "delims=" %%d in ('dir /b /ad "%ROOT%\build_windows_*" 2^>nul ^| findstr /v /i "clang"') do if exist "%ROOT%\%%d\bin\Release\blender.exe" set "EXE=%ROOT%\%%d\bin\Release\blender.exe"
