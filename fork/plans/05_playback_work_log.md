@@ -994,10 +994,7 @@ kept outside the repository. Checked in background mode: program file properties
 menu and operator names, unchanged version and settings path. Not yet checked in a window:
 title bar and splash.
 
-## Entry 23: independent code review, and the official 5.3.1 release
-
-Done on 2026-12-08 while the PC was busy rendering: reading only, nothing built or run.
-**The fixes below are written but not yet built or tested.**
+## Entry 23: independent code review, and the merge of official 5.3.1
 
 ### Review of the fork's own changes
 
@@ -1006,45 +1003,65 @@ line between the stock baseline and the current state (about 3,000 added lines),
 what the comparison tests do not catch: thread safety, lifetime of cached data, cache validity
 and behaviour with the switches off.
 
-**Confirmed and fixed in the source:**
+**Confirmed and fixed.** All four were present in test build 1.
 
 | # | Problem | Effect | Fix |
 |---|---|---|---|
-| 1 | Freeing any mesh read one flag from memory that had just been freed (`lib_id_delete.cc`). Not guarded by a switch, so it also ran with all options off. | Undefined behaviour. In practice the stale value is almost always "off" and nothing happens; if it reads as "on", a mesh's custom properties leak. Present in test build 1. | The check was redundant and is removed. |
+| 1 | Freeing any mesh read one flag from memory that had just been freed (`lib_id_delete.cc`). Not guarded by a switch, so it also ran with all options off. | Undefined behaviour. In practice the stale value is almost always "off" and nothing happens; if it reads as "on", a mesh's custom properties leak. | The check was redundant and is removed. |
 | 2 | `orco_subsurf_cache` did not record whether the Subdivision modifier is the last enabled modifier. In that case Blender returns the mesh unsubdivided and subdivides later, so the kept coordinates differ. | After hiding, deleting or adding a modifier behind Subdivision, generated coordinates could follow the pose instead of staying on the rest shape, until the mesh was edited or the file reloaded. Invisible on meshes that are not deformed. | "Is the last enabled modifier" is now part of what the kept coordinates depend on. |
-| 3 | With the kept coordinates in use, the cloth rest-shape layer was filled from a different source than in stock. | With Subdivision, a second modifier and Cloth with a rest shape key, plus hair or Material Preview: a read past the end of the shape key data. Rare setup. | The layer is filled from the kept coordinates, as stock fills it from the undeformed copy. |
+| 3 | With the kept coordinates in use, the cloth rest-shape layer was filled from a different source than in stock. | With Subdivision, a second Subdivision and Cloth with a rest shape key, plus hair: wrong cloth, read past the end of the shape key data. | The layer is filled from the kept coordinates, as stock fills it from the undeformed copy. |
 | 4 | A per-thread marker in the mesh update was cleared instead of restored. | None today; a trap for later changes. | It is restored. |
 
-**Plausible, not yet verified** (each needs a test in Blender before deciding):
+**How the fixes were checked**
 
-- `eval_mesh_share_idprops`: an object that was evaluated, then hidden, keeps its old evaluated
-  mesh. If its mesh datablock is shared with a visible object and is copied again, the hidden
-  object's evaluated mesh may point at freed custom properties. Reading them from a script
-  would then read freed memory. Also: a script that changes custom properties on the
-  *evaluated* mesh now changes the copy they were borrowed from.
-- `skip_constant_animation`: after some Action edits that tag only the Action, followed
-  directly by a frame change, the users of that Action may be skipped for one frame.
-- `python_unchanged_write_no_redraw`: a property with a Python `get=` function has that
-  function called two more times per write during playback; a property whose getter does not
-  reflect what was written always counts as unchanged.
+- Problem 3 has a new check, `fork/tests/test_orco_review_cases.py cloth`: twelve frames of
+  cloth on the setup above. Stock twice: identical. Test build 1: 19,800 values differ, by up
+  to 4,500 units. Fixed build: identical to stock.
+- Problem 2 needs a viewport in Material Preview to occur, so its check
+  (`test_orco_review_cases.py lastmod`) needs a window. It is written and **not yet run**.
+- Problems 1 and 4 have no observable effect to test for; they are fixed by reading.
 
-**Found sound:** the particle face-data reuse (checked case by case against the stock
-conversion, including the corner rotation), the Subdivision structure reuse (no input missing
-from the comparison), the threaded Corrective Smooth and shape key code, the driver change,
-the Geometry Nodes time dependence, the autosave change.
+**The three findings marked "plausible"**
+
+| Finding | Result |
+|---|---|
+| `skip_constant_animation`: after a change that tags only the Action, followed directly by a frame change, users of that Action might be skipped for one frame. | Not reproduced. Five new scenarios in `test_constant_animation.py` (S11 to S15: action swapped, curve muted, key moved, curve modifier added and removed, two objects sharing an action) give the stock result, 223 lines identical. |
+| `eval_mesh_share_idprops`: a hidden object sharing its mesh with a visible one might keep an evaluated mesh that points at freed custom properties. | Not reproduced: with the object hidden and the shared mesh's properties changed six times, both objects read the current values, as in stock. |
+| `eval_mesh_share_idprops`: writing a custom property on the *evaluated* mesh. | **Confirmed, a real difference from stock, left as it is.** In stock the write stays on that evaluated mesh. In the fork it is also visible on the evaluated copy of the mesh datablock, until the next evaluation. Scripts are not supposed to write to evaluated data, and the next evaluation gives the same values in both. |
+| `python_unchanged_write_no_redraw`: a property with a Python `get=` function had that function called two more times per write during playback. | Changed: such properties are no longer compared; they always count as changed, as in stock. |
+
+**Found sound by the review:** the particle face-data reuse (checked case by case against the
+stock conversion, including the corner rotation), the Subdivision structure reuse (no input
+missing from the comparison), the threaded Corrective Smooth and shape key code, the driver
+change, the Geometry Nodes time dependence, the autosave change.
 
 **Not covered by the review:** whether the threaded OpenSubdiv evaluator gives the same bits
 as the single-threaded one (library source not read; this rests on the tests), edit mode and
 sculpt mode beyond confirming the caches are not entered there.
 
-### Official Blender 5.3.1
+### Merge of official Blender 5.3.1
 
-Blender 5.3.1 was released on 2026-12-07. The fork is based on the 5.3 release branch 30
-commits before that. Those commits are fixes for reading damaged files, crashes, EEVEE and
-Cycles (among them a Cycles "CUDA illegal address" fix for RTX 50 series cards), and the
-version change from release candidate to release. One file is touched by both sides
-(`scene.cc`); a trial merge reports no conflicts. The merge itself needs a rebuild and the
-full comparison run, and is not done yet.
+Blender 5.3.1 was released on 2026-12-07. The fork was 30 commits behind it: fixes for
+reading damaged files, crashes, EEVEE and Cycles (among them a Cycles "CUDA illegal address"
+fix for RTX 50 series cards), and the version change from release candidate to release.
+Merged without conflicts; the build now reports "Blender 5.3.1".
+
+### Checks on the merged build, all against the stock copy
+
+| Check | Result |
+|---|---|
+| Particle hair, face data kept (85 states) | identical |
+| Particle hair, face data shared (53 states) | identical |
+| Undeformed coordinates cache (76 states) | identical |
+| Deform, Subdivision identity, Subdivision reuse | identical |
+| Cloth with a rest shape (new) | identical |
+| Constant animation (223 lines), also with all options off | identical |
+| Mesh custom properties (23 lines) | identical |
+| Real hair model "Ashe": values | identical |
+| Real hair model "Ashe": one pose update | stock 89.6 ms, fork 28.0 ms |
+
+The stock copy used for comparison is the 5.3 release branch from before the 30 commits. None
+of them touch the evaluation code that these checks compare.
 
 ### Prepared
 
@@ -1052,4 +1069,3 @@ full comparison run, and is not done yet.
 material settings, and plays the scene with one thing changed at a time (hair hidden, alpha
 disconnected, Dithered or Blended render method, modifiers off) to separate evaluation cost
 from transparency cost. Written and syntax-checked; not run.
-
