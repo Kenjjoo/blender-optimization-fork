@@ -81,14 +81,38 @@ Three ways back to stock behaviour, from quickest to most thorough:
    `BLENDER_FORK_DISABLE` before starting Blender, to a comma separated list of option names
    or to `all`. With an option disabled the code takes exactly the stock path.
    Example: `set BLENDER_FORK_DISABLE=all` then start `blender.exe` from the same prompt.
-2. **Run the stock build.** A copy of the unmodified build is kept outside the build folder, in
-   `..\builds\stock_5.3.1_d76c863\blender.exe`. Rebuilding the fork never touches it.
+2. **Run the stock build.** Unmodified Blender 5.3.1 built with Clang, like the fork, is kept
+   in `..\build_stock_5.3.1_clang\bin\Release\blender.exe` (the reference for the checks); an
+   older build with Microsoft's compiler is in `..\builds\stock_5.3.1_d76c863\blender.exe`.
+   Rebuilding the fork touches neither.
 3. **Remove a change from the source.** Every change is its own commit on `perf`, so
    `git revert <commit>` removes one and leaves the others. The tag `fork-stock-baseline` marks
    the last commit with no Blender code changes.
 
 The options are runtime-only (`source/blender/blenlib/BLI_fork_options.hh`): never saved in
 files or preferences, not visible to Python.
+
+## Building
+
+Releases are built with Clang, as official Blender is: `clang-cl` from Visual Studio, with the
+components "C++ Clang tools for Windows" and "MSBuild support for LLVM (clang-cl) toolset".
+From the checkout, in a Command Prompt:
+
+```
+fork\scripts\build_unattended.bat clang builddir ..\build_windows_x64_vc18_clang_Release
+```
+
+A relative `builddir` or `source` is taken from the current folder and turned into a full path.
+
+| Argument | Meaning |
+|---|---|
+| (none) | Microsoft's compiler, Blender's default build folder (`..\build_windows_x64_vc18_Release`) |
+| `clang` | Build with Clang. Needs `builddir`, so the two compilers never share a folder. |
+| `builddir <full path>` | The build folder. The Cycles GPU kernels are copied into it after the build. |
+| `source <full path>` | Build another checkout with these scripts, for example a git worktree of unmodified Blender for the stock reference. Its `lib\windows_x64` must exist already; a directory junction to this checkout's works. |
+
+Progress goes to `..\build_status.txt`, the compiler output to
+`..\build_log_<build folder name>.txt` (UTF-16). See work log entries 25 and 27.
 
 ## Repository layout
 

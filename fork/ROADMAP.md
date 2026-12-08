@@ -23,6 +23,7 @@ Details and numbers for everything done are in
 | Playback | Autosave waits for playback to stop |
 | Tooling | Off switch per change, frame timing log, critical-path report, identity tests |
 | Measurement | Playback cost of every installed add-on ([plans/06_addon_costs.md](plans/06_addon_costs.md)) |
+| Build | Built with Clang, as official Blender is, from 0.1.1 on: Cycles CPU images match official exactly (work log entry 27) |
 
 Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identical to stock.
 
@@ -30,7 +31,6 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 
 | Item | Why |
 |---|---|
-| Build with Clang, as official Blender does (work log entry 25) | The fork is built with Microsoft's compiler; official builds use Clang for speed, so the official download may be faster in code the fork has not changed, and Cycles images differ in noise |
 | Repeat the render measurement on the GPU ([plans/07_render_pipeline_study.md](plans/07_render_pipeline_study.md)) | The first run was on the CPU because the kernels were missing |
 | Find a scene that triggers the "last modifier" problem (work log entry 23) | The fix is in, but the current check does not trigger the problem even on test build 1 |
 

@@ -1287,3 +1287,38 @@ shape keys on a Daz-style character and almost nothing changing over time, stock
 recomputes on every frame whatever has animation data attached, and `skip_constant_animation`
 removes that. This is my reading of the scene description; no run with single options
 switched off was made. The size of the gain is specific to scenes that mostly stand still.
+
+## Entry 27: version 0.1.1, built with Clang
+
+Official Blender for Windows is built with Clang; 0.1.0 was built with Microsoft's compiler
+(entry 25). On 2026-12-08 the fork and an unmodified Blender 5.3.1 (`6dba84d904e`, in a second
+git worktree) were built with Clang 22.1.3 from Visual Studio 2026. No source changes were
+needed. `scripts\build_unattended.bat` now takes `clang`, `builddir <path>` and
+`source <path>` (see `fork/README.md`); the Clang build of unmodified 5.3.1 is the reference
+for the checks from now on.
+
+| Measured (PC idle, MSVC and Clang runs alternated) | MSVC (0.1.0) | Clang (0.1.1) |
+|---|---|---|
+| Cycles CPU test image against official 5.3.1, values that differ (of 614,400), 64 samples | 301,345 | 0 |
+| Cycles CPU render of the test scene, 512 samples, mean of 3 | 8.46 s | 8.00 s (official 8.04 s) |
+| Hair model, one pose update, mean of 3 medians | 27.6 ms (26.8 to 28.2) | 25.0 ms (24.7 to 25.3) |
+| Hair model, stock build, one run | 88.2 ms | 83.8 ms |
+| Production scene, all options on: evaluate / draw, mean of 2 | 18.9 / 11.4 ms | 18.8 / 11.7 ms |
+| Production scene, all options off: evaluate / draw, mean of 2 | 34.7 / 27.8 ms | 31.9 / 26.4 ms |
+| Production scene frame rate, options on / off | 24.0 / 15.7 fps | 24.0 / 16.8 fps |
+
+With the options on, playback is the same within run-to-run noise (Clang's two draw medians
+were 12.6 and 10.8 ms). All evaluated hair values are identical between the compilers.
+
+**Packaging 0.1.1:** the Clang build of commit `55e59fed97c` (the later commits change only
+scripts, tests and docs) was copied without build by-products: `.pdb` and `.lib` files, the
+build tools (`datatoc`, `makesdna`, `makesrna`, `msgfmt`, `shader_tool`, `zstd_compress`)
+and 585 `__pycache__` files written while the build was run. The file list is then the same
+as 0.1.0's. Zipped as `FLOW-Engine-0.1.1-windows-x64.zip`, 378.5 MB, same entries as 0.1.0.
+
+**Checks on the unpacked zip:** `run_checks.sh ... gpu` against the Clang stock build: all nine
+comparison checks OK, Cycles OptiX and CUDA renders OK. Cycles CPU image against official at
+16 and 64 samples: 0 values differ. Production scene in a window on the invisible desktop,
+20 s warm-up, 30 s play: evaluate 18.5 ms, draw 11.1 ms, 24.0 fps, no frames skipped. Its
+output has error messages from installed add-ons; started in the background, official 5.3.1,
+the MSVC build and 0.1.1 print the same eight error lines, so they do not come from this build.

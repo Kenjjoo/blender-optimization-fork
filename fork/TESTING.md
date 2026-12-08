@@ -4,19 +4,21 @@ FLOW Engine is an unofficial, experimental fork of Blender 5.3.1 for Windows 11 
 It is not made or supported by the Blender Foundation. Please do not report problems with it to
 blender.org; report them [here](https://github.com/Kenjjoo/blender-optimization-fork/issues).
 
-What it changes and the measured gains are on the [front page](../.github/README.md).
+What it changes and the measured gains are on the [front page](../.github/README.md). To build
+it yourself (with Clang, as the releases are), see [Building](README.md#building).
 
 ## Before you start
 
-- **Use version 0.1.0 or later.** Test builds 1 and 2 rendered Cycles on the CPU only,
+- **Use the latest version (0.1.1).** Test builds 1 and 2 rendered Cycles on the CPU only,
   whatever device was selected, and had four problems that are fixed since.
 - **Cycles GPU rendering:** NVIDIA cards with OptiX or CUDA, AMD cards with HIP (without
   hardware ray tracing). Intel GPU rendering is not included; use official Blender for that.
-- **Comparing with the official download:** official Blender for Windows is built with a
-  different compiler (Clang) than this fork (Microsoft's). Cycles images therefore differ
-  from official ones in their noise pattern, not in brightness or content, and speed in
-  areas this fork has not touched can differ slightly in either direction. To see what the
-  fork's changes do, compare this build with itself started with `BLENDER_FORK_DISABLE=all`.
+- **Comparing with the official download:** from 0.1.1 on this fork is built with the same
+  compiler as official Blender (Clang), so Cycles CPU renders match official ones exactly on
+  the test scene; GPU renders differ in the last digits, as official GPU renders do between
+  runs. 0.1.0 was built with Microsoft's compiler, and its Cycles images differ from official
+  ones in their noise pattern. To see what the fork's changes do, compare this build with
+  itself started with `BLENDER_FORK_DISABLE=all`.
 
 - **Back up your files.** The build opens and saves the same `.blend` format as Blender 5.3,
   but it is a test build.
