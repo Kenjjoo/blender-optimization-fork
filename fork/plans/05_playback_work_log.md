@@ -1073,3 +1073,11 @@ of them touch the evaluation code that these checks compare.
 material settings, and plays the scene with one thing changed at a time (hair hidden, alpha
 disconnected, Dithered or Blended render method, modifiers off) to separate evaluation cost
 from transparency cost. Written and syntax-checked; not run.
+
+### Test build 2
+
+Published on 2026-12-08 as the pre-release `test-2`, built from commit `2a94387e287`: official
+5.3.1 plus the review fixes. It replaces test build 1. The unpacked zip passed the six
+comparison checks and the cloth check, and was looked at in a window (title bar, banner,
+About box).
+
