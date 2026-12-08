@@ -5,6 +5,8 @@ FLOW Engine
 Blender overall, without changing what it produces. The current work is viewport playback on
 heavy character scenes; hair and rendering are next.
 
+**[Download the test build](https://github.com/Kenjjoo/blender-optimization-fork/releases/tag/test-1)** (Windows 64-bit, pre-release) · [How to try it](../fork/TESTING.md)
+
 Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
 
 > [!NOTE]
