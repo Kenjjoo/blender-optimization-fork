@@ -1251,3 +1251,13 @@ Consequences:
 and, with `gpu`, the two GPU renders, and prints OK or FAILED per check. It is run on the
 build folder after a change and on the unpacked zip before a release. The gap that let two
 builds out without GPU rendering was that the package check rendered on the CPU only.
+
+### Version 0.1.0
+
+Packaged on 2026-12-08 from commit `54bac4929db` as `FLOW-Engine-0.1.0-windows-x64.zip`
+(350 MB; larger than the test builds because of the 70 MB of GPU kernels), to be published
+as the first regular release. `run_checks.sh` on the unpacked zip: all comparison checks OK,
+Cycles OptiX and CUDA renders OK. The first GPU render of a fresh copy took 90 s (OptiX) and
+33 s (CUDA) because the kernels are prepared and cached on first use, as in official Blender;
+later renders of the same scene take about half a second.
+
