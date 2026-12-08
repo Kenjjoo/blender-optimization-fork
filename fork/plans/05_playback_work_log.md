@@ -1017,8 +1017,12 @@ and behaviour with the switches off.
 - Problem 3 has a new check, `fork/tests/test_orco_review_cases.py cloth`: twelve frames of
   cloth on the setup above. Stock twice: identical. Test build 1: 19,800 values differ, by up
   to 4,500 units. Fixed build: identical to stock.
-- Problem 2 needs a viewport in Material Preview to occur, so its check
-  (`test_orco_review_cases.py lastmod`) needs a window. It is written and **not yet run**.
+- Problem 2: the check `test_orco_review_cases.py lastmod` (a window in Material Preview, hair
+  behind Subdivision switched on and off) gives identical strands for stock (two runs), the
+  fixed build **and test build 1**. So this check does not trigger the problem and does not
+  prove the fix. The fix itself only makes the cache stricter: it adds one more condition
+  under which the kept coordinates are thrown away, so it cannot introduce a difference.
+  Why the described sequence does not trigger the problem here is not established.
 - Problems 1 and 4 have no observable effect to test for; they are fixed by reading.
 
 **The three findings marked "plausible"**

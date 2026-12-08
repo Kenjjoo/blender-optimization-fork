@@ -30,7 +30,7 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 
 | Item | Why |
 |---|---|
-| Run the window check for the "last modifier" fix (work log entry 23) | The one review fix whose check needs a viewport |
+| Find a scene that triggers the "last modifier" problem (work log entry 23) | The fix is in, but the current check does not trigger the problem even on test build 1 |
 | Test build 2 | With the review fixes and official 5.3.1; test build 1 has the four problems |
 
 ## Queued
