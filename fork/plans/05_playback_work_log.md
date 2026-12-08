@@ -1178,3 +1178,76 @@ the last modifier nothing was requested, so nothing was kept, and the problem ca
 that check on any build. The request from Material Preview did not reach the mesh update when
 the shading was switched from a script. Whether and how the problem occurs in real use is
 still not shown; the fix stays, since it only makes the cache stricter.
+
+## Entry 25: Cycles GPU rendering in the build, and the compiler difference
+
+### GPU rendering
+
+Two things were missing (entry 24), both because a normal build setup does not have NVIDIA's
+development kits:
+
+| Missing | Effect | Fix |
+|---|---|---|
+| The precompiled Cycles kernels (`cycles/lib`: CUDA, OptiX, HIP) | Cycles fell back to the CPU | Copied from the official Blender 5.3.1 release after every build |
+| OptiX support in the program itself (it needs NVIDIA's OptiX headers to compile) | No OptiX device offered at all, even with kernels | Built with the OptiX 9.0.0 headers from NVIDIA's `optix-dev` repository, the version official builds use |
+
+Why the official kernels fit: official 5.3.1 is built from commit `6dba84d904e`, the commit
+the fork is merged with, and the fork does not change `intern/cycles`. Kernels from 5.3.0 do
+not fit: five kernel fixes lie between, one changing a shared data layout.
+
+`fork/scripts/fork_config.bat` names the two folders (`builds\official_5.3.1`,
+`sdk\optix-dev-9.0.0`); `build_unattended.bat` copies the kernels and `copyright.txt` after
+each build and writes a warning to the build status when the official folder is missing. The
+OptiX headers come under NVIDIA's SDK license, which the user accepted on 2026-12-08; they are
+compiled in and not shipped as files.
+
+Still different from the official build: no Intel GPU rendering (oneAPI), no AMD hardware
+ray tracing (HIP-RT).
+
+### GPU test
+
+`fork/tests/test_gpu_render.py`: a small scene with diffuse, metal, glass, subsurface,
+emission and a volume, 480 x 320, 64 samples, fixed seed, saved as 32-bit EXR, and a
+value-by-value comparison of two such images.
+
+| Comparison | Values that differ | Largest difference |
+|---|---|---|
+| Official, CPU, two runs | 0 | 0 |
+| Fork, CPU, two runs | 0 | 0 |
+| Fork with all options off against fork, CPU | 0 | 0 |
+| Stock built like the fork against fork, CPU | 0 | 0 |
+| **Official against fork, CPU** | 48% | 0.30 (noise) |
+| Official, OptiX, two runs | 25% | 0.000015 |
+| Fork, OptiX, two runs | 26% | 0.000008 |
+| Fork with all options off against fork, OptiX | 26% | 0.000008 |
+| Official against fork, OptiX | 50% | 0.23 (noise) |
+| OptiX against CUDA, same build | 49% | 0.37 to 0.38 (noise) |
+
+Reading: on the GPU the log shows the precompiled kernels being loaded and the renders
+finish in about a second, for OptiX and CUDA, in fork and official alike. GPU renders are
+not bit-reproducible even in official Blender (differences in the last digits). The fork's
+options change nothing. The mean brightness of all images agrees to five digits.
+
+### The compiler difference
+
+The fork and official differ in the noise of Cycles images, on the CPU as well, although the
+fork with all options off and an unmodified Blender built here are identical to the fork.
+The cause is the compiler: official Blender for Windows is built with Clang (its build flags
+are Clang's), the fork with Microsoft's compiler. Floating point results differ in the last
+digit, which changes the path of individual samples.
+
+Consequences:
+
+- "Identical to stock" in this log always means stock built with the same compiler. That is
+  the right comparison for the fork's changes, and all checks use it.
+- Against the official download, Cycles images differ in noise, and code the fork has not
+  changed may run at a different speed. How much has not been measured.
+- Building the fork with Clang would remove both. It needs the "C++ Clang tools for Windows"
+  component of Visual Studio, which is not installed.
+
+### Checks as one script
+
+`fork/tests/run_checks.sh <fork> <tag> <work dir> <stock> [gpu]` runs all comparison checks
+and, with `gpu`, the two GPU renders, and prints OK or FAILED per check. It is run on the
+build folder after a change and on the unpacked zip before a release. The gap that let two
+builds out without GPU rendering was that the package check rendered on the CPU only.

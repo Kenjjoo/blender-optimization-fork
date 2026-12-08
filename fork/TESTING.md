@@ -8,10 +8,15 @@ What it changes and the measured gains are on the [front page](../.github/README
 
 ## Before you start
 
-- **Cycles renders on the CPU in test builds 1 and 2.** The GPU kernels are missing from
-  these builds, so a Cycles render is much slower than in official Blender whatever device
-  is selected. The viewport, EEVEE and playback are not affected. Do not judge render speed
-  with these builds.
+- **Use version 0.1.0 or later.** Test builds 1 and 2 rendered Cycles on the CPU only,
+  whatever device was selected, and had four problems that are fixed since.
+- **Cycles GPU rendering:** NVIDIA cards with OptiX or CUDA, AMD cards with HIP (without
+  hardware ray tracing). Intel GPU rendering is not included; use official Blender for that.
+- **Comparing with the official download:** official Blender for Windows is built with a
+  different compiler (Clang) than this fork (Microsoft's). Cycles images therefore differ
+  from official ones in their noise pattern, not in brightness or content, and speed in
+  areas this fork has not touched can differ slightly in either direction. To see what the
+  fork's changes do, compare this build with itself started with `BLENDER_FORK_DISABLE=all`.
 
 - **Back up your files.** The build opens and saves the same `.blend` format as Blender 5.3,
   but it is a test build.

@@ -5,14 +5,14 @@ FLOW Engine
 Blender overall, without changing what it produces. The current work is viewport playback on
 heavy character scenes; hair and rendering are next.
 
-**[Download test build 2](https://github.com/Kenjjoo/blender-optimization-fork/releases/tag/test-2)** (Windows 64-bit, pre-release, based on official Blender 5.3.1) · [How to try it](../fork/TESTING.md)
+**[Download FLOW Engine 0.1.0](https://github.com/Kenjjoo/blender-optimization-fork/releases/latest)** (Windows 64-bit, based on official Blender 5.3.1) · [How to try it](../fork/TESTING.md)
 
 Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
 
 > [!NOTE]
 > **Early stage.** Windows only so far, tested on one machine and one production scene.
-> The test builds so far render Cycles on the **CPU only**: the GPU kernels are missing from
-> them. The viewport and EEVEE are not affected.
+> Cycles renders on NVIDIA cards (OptiX and CUDA) and AMD cards (HIP) from version 0.1.0 on;
+> the earlier test builds 1 and 2 rendered on the CPU only. Intel GPU rendering is not included.
 > Not affiliated with or endorsed by the Blender Foundation.
 
 Results so far

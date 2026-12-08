@@ -30,7 +30,8 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 
 | Item | Why |
 |---|---|
-| Put the Cycles GPU kernels into the build (work log entry 24) | Test builds 1 and 2 render Cycles on the CPU only |
+| Build with Clang, as official Blender does (work log entry 25) | The fork is built with Microsoft's compiler; official builds use Clang for speed, so the official download may be faster in code the fork has not changed, and Cycles images differ in noise |
+| Repeat the render measurement on the GPU ([plans/07_render_pipeline_study.md](plans/07_render_pipeline_study.md)) | The first run was on the CPU because the kernels were missing |
 | Find a scene that triggers the "last modifier" problem (work log entry 23) | The fix is in, but the current check does not trigger the problem even on test build 1 |
 
 ## Queued
