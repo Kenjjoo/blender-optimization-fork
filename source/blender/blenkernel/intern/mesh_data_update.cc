@@ -235,6 +235,13 @@ struct StageSignature {
   int scene_mode = 0;
   short simplify_subsurf = 0;
   short simplify_subsurf_render = 0;
+  /* A Subdivision Surface modifier that is the last enabled modifier returns its input mesh
+   * unchanged and subdivides later, so the positions of the stage are the coarse ones then.
+   * Which modifier is last depends on the mode the modifier checks, which depends on whether
+   * the mesh has edit-mesh data: all three are recorded. */
+  bool is_last_enabled = false;
+  bool is_last_enabled_editmode = false;
+  bool has_edit_mesh = false;
   friend bool operator==(const StageSignature &a, const StageSignature &b) = default;
 };
 
@@ -343,7 +350,25 @@ static std::optional<Key> key_for_object(const Object &ob, const Mesh &mesh_inpu
 }
 
 /** \return nothing when the modifier is not one whose undeformed result can be cached. */
-static std::optional<StageSignature> stage_signature(const Scene &scene, const ModifierData *md)
+static bool is_last_enabled_modifier(const Scene &scene,
+                                     const Object &ob,
+                                     const ModifierData *md,
+                                     const int required_mode)
+{
+  /* The same search as in the Subdivision Surface modifier. */
+  const ModifierData *last = ob.modifiers.last();
+  while (last && !BKE_modifier_is_enabled(&scene, const_cast<ModifierData *>(last), required_mode))
+  {
+    last = last->prev;
+  }
+  return last == md;
+}
+
+static std::optional<StageSignature> stage_signature(const Scene &scene,
+                                                     const Object &ob,
+                                                     const Mesh &mesh_input,
+                                                     const bool use_render,
+                                                     const ModifierData *md)
 {
   StageSignature signature;
   signature.modifier_type = md->type;
@@ -372,20 +397,28 @@ static std::optional<StageSignature> stage_signature(const Scene &scene, const M
   signature.scene_mode = scene.r.mode;
   signature.simplify_subsurf = scene.r.simplify_subsurf;
   signature.simplify_subsurf_render = scene.r.simplify_subsurf_render;
+  const int mode = use_render ? eModifierMode_Render : eModifierMode_Realtime;
+  signature.is_last_enabled = is_last_enabled_modifier(scene, ob, md, mode);
+  signature.is_last_enabled_editmode = is_last_enabled_modifier(
+      scene, ob, md, use_render ? mode : (mode | eModifierMode_Editmode));
+  signature.has_edit_mesh = mesh_input.runtime->edit_mesh != nullptr;
   return signature;
 }
 
 /** Same as #add_orco_mesh with an undeformed mesh, given only that mesh's positions. */
-static void add_orco_positions(Object &ob, Mesh &mesh, const Span<float3> orco_mesh_positions)
+static void add_orco_positions(Object &ob,
+                               Mesh &mesh,
+                               const Span<float3> orco_mesh_positions,
+                               const eCustomDataType layer = CD_ORCO)
 {
-  MutableSpan<float3> layer_orco = orco_coord_layer_ensure(mesh, CD_ORCO);
+  MutableSpan<float3> layer_orco = orco_coord_layer_ensure(mesh, layer);
   if (orco_mesh_positions.size() == mesh.verts_num) {
     layer_orco.copy_from(orco_mesh_positions);
   }
   else {
     layer_orco.copy_from(mesh.vert_positions());
   }
-  if (!layer_orco.is_empty()) {
+  if (!layer_orco.is_empty() && layer == CD_ORCO) {
     BKE_mesh_orco_verts_transform(id_cast<Mesh *>(ob.data), layer_orco, false);
   }
 }
@@ -791,7 +824,14 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
 
         /* add cloth rest shape key if needed */
         if (mask.vmask & CD_MASK_CLOTH_ORCO) {
-          add_orco_mesh(ob, nullptr, *mesh, mesh_orco, CD_CLOTH_ORCO);
+          /* Fork: with the undeformed copy taken from the cache there is no `mesh_orco`. Fill
+           * the layer from the cached positions, as the stock code does from `mesh_orco`. */
+          if (const Array<float3> *cached_positions = fork_orco_cached_positions()) {
+            fork_orco::add_orco_positions(ob, *mesh, *cached_positions, CD_CLOTH_ORCO);
+          }
+          else {
+            add_orco_mesh(ob, nullptr, *mesh, mesh_orco, CD_CLOTH_ORCO);
+          }
         }
 
         /* add an origspace layer if needed */
@@ -825,7 +865,7 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
         bool fork_orco_stage_from_cache = false;
         if (fork_orco_hit) {
           const std::optional<fork_orco::StageSignature> signature = fork_orco::stage_signature(
-              scene, md);
+              scene, ob, mesh_input, use_render, md);
           if (signature && fork_orco_stage < fork_orco_hit->stages.size() &&
               fork_orco_hit->stages[fork_orco_stage].signature == *signature)
           {
@@ -878,7 +918,7 @@ static GeometrySet mesh_calc_modifiers(Depsgraph &depsgraph,
           if (fork_orco_new) {
             /* Fork: record this stage for the next evaluation. */
             const std::optional<fork_orco::StageSignature> signature =
-                fork_orco::stage_signature(scene, md);
+                fork_orco::stage_signature(scene, ob, mesh_input, use_render, md);
             if (signature && mesh_next) {
               fork_orco_new->stages.append({*signature, Array<float3>(mesh_orco->vert_positions())});
             }
@@ -1407,9 +1447,12 @@ void mesh_data_update(Depsgraph &depsgraph,
     editbmesh_build_data(depsgraph, scene, ob, cddata_masks);
   }
   else {
+    /* Fork: restore the previous state afterwards. An evaluation of another object can run
+     * nested on this thread, from inside a parallel loop of a modifier. */
+    const bool fork_previous = fork_in_depsgraph_mesh_update;
     fork_in_depsgraph_mesh_update = true;
     mesh_build_data(depsgraph, scene, ob, cddata_masks, need_mapping);
-    fork_in_depsgraph_mesh_update = false;
+    fork_in_depsgraph_mesh_update = fork_previous;
   }
 }
 

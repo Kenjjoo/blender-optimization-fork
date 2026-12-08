@@ -26,6 +26,15 @@ Details and numbers for everything done are in
 
 Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identical to stock.
 
+## Next, before new features
+
+| Item | Why |
+|---|---|
+| Build and test the four review fixes (work log entry 23) | Written but not built; one of them affects every mesh in test build 1 |
+| Merge the official 5.3.1 release (30 commits, no conflicts expected) | The fork should match the released version |
+| Test the three "plausible" review findings in Blender | Decide whether each needs a fix |
+| Test build 2 | With the fixes and the 5.3.1 merge |
+
 ## Queued
 
 | # | Item | Size | Basis |

@@ -53,15 +53,10 @@ using namespace bke::id;
 
 void BKE_libblock_free_data(ID *id, const bool do_id_user)
 {
-  if (GS(id->name) == ID_ME) {
-    /* Fork: properties borrowed from another mesh are not owned by this one, see
-     * #MeshRuntime::fork_idprops_borrowed. */
-    const Mesh *mesh = reinterpret_cast<const Mesh *>(id);
-    if (mesh->runtime && mesh->runtime->fork_idprops_borrowed) {
-      id->properties = nullptr;
-      id->system_properties = nullptr;
-    }
-  }
+  /* Fork: a mesh that borrows its properties from another mesh (see
+   * #MeshRuntime::fork_idprops_borrowed) has its pointers cleared in #mesh_free_data, which
+   * always runs before this function for such a mesh. The mesh runtime is already freed here
+   * and must not be read. */
   if (id->properties) {
     IDP_FreeProperty_ex(id->properties, do_id_user);
     id->properties = nullptr;
