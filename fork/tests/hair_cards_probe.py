@@ -29,12 +29,25 @@
 #
 # 4. Render one Cycles still with one thing changed, timed (background; renders on the device
 #    the preferences select, so it uses the GPU if that is set):
-#      blender -b <file.blend> --cycles-print-stats --log "render,cycles" --log-level info \
+#      blender -b <file.blend> --log "render,cycles" --log-level info \
 #          --python fork/tests/hair_cards_probe.py -- render <result.txt> <image_dir> <variant> \
-#          <samples|file> <backend: file|OPTIX|CUDA> [name part] > render_log.txt 2>&1
+#          <samples|file> <backend: file|OPTIX|CUDA> [name part] [hdri.exr] --cycles-print-stats \
+#          > render_log.txt 2>&1
 #      python fork/tests/analyze_render_log.py render_log.txt
 #    samples: a number gives that many samples with adaptive sampling and the time limit off,
-#             so every variant does the same work; "file" keeps the file's own sampling.
+#             so every variant does the same work; "file" keeps the file's own sampling,
+#             "file:<max>" too but with at most <max> samples; "viewport:<w>x<h>" uses the
+#             viewport's samples, adaptive threshold and denoiser at that size, as a stand-in
+#             for the Rendered viewport (the windowed timing in a hidden desktop measures the
+#             window's redraw rate, not Cycles).
+#    Without a scene camera, one is placed in memory 3/4 from the front, framed on the hair.
+#    hdri: an image that replaces the scene's world (in memory) to light the test.
+#
+# 5. viewport (needs a window): time until the Cycles Rendered viewport logs that it is done.
+#    On the invisible desktop of run_on_hidden_desktop.ps1 this measured the window's redraw
+#    rate (one sample per redraw, about 0.85 s apart), not Cycles: use "render" with
+#    "viewport:<w>x<h>" instead. A windowed Blender also saves the user's preferences when it
+#    quits, if anything marked them changed.
 #    backend: "file" keeps the preferences; OPTIX or CUDA selects that backend for this run
 #             (background runs never save the preferences).
 #    Variants: baseline, hidden (hair not rendered), opaque (as above, also Mix Shaders with a
@@ -411,6 +424,68 @@ def settings():
         f.write("\n".join(out) + "\n")
 
 
+def place_camera(scene, hair):
+    """When the scene has no camera: one in memory, 3/4 from the front (the character faces -Y)
+    and slightly above, framed so the hair's bounding sphere fills the picture height."""
+    import math
+    import numpy as np
+    from mathutils import Matrix, Vector
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    # Rendered hair only, from its evaluated vertices; the outer 1% on each axis is left out so
+    # that a few stray vertices do not move the frame.
+    points = []
+    extents = []
+    for ob in hair:
+        if ob.hide_render:
+            continue
+        ob_eval = ob.evaluated_get(depsgraph)
+        mesh = ob_eval.data
+        co = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
+        mesh.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        matrix = np.array(ob_eval.matrix_world)
+        world = co @ matrix[:3, :3].T + matrix[:3, 3]
+        points.append(world)
+        extents.append("%s %s..%s" % (ob.name, np.round(world.min(axis=0), 2).tolist(),
+                                      np.round(world.max(axis=0), 2).tolist()))
+    points = np.concatenate(points)
+    low = Vector(np.percentile(points, 1, axis=0).tolist())
+    high = Vector(np.percentile(points, 99, axis=0).tolist())
+    center = (low + high) / 2
+    radius = (high - low).length / 2 * 1.1
+    data = bpy.data.cameras.new("probe camera")
+    data.lens = 50.0
+    data.clip_start = radius / 100
+    data.clip_end = radius * 100
+    camera = bpy.data.objects.new("probe camera", data)
+    scene.collection.objects.link(camera)
+    direction = (Matrix.Rotation(math.radians(35), 3, 'Z') @ Vector((0.0, -1.0, 0.0)))
+    direction.z = math.tan(math.radians(10))
+    direction.normalize()
+    sensor_height = data.sensor_width * scene.render.resolution_y / scene.render.resolution_x
+    half_fov = math.atan(sensor_height / 2 / data.lens)
+    camera.location = center + direction * (radius / math.sin(half_fov))
+    camera.rotation_euler = (-direction).to_track_quat('-Z', 'Y').to_euler()
+    scene.camera = camera
+    return "probe camera at (%.3f, %.3f, %.3f) aimed at (%.3f, %.3f, %.3f), hair radius %.3f\n%s" % (
+        *camera.location, *center, radius, "\n".join("   hair extent " + e for e in extents))
+
+
+def use_hdri(scene, path, strength=1.0):
+    """A world in memory lit by an HDRI image; the scene's lights stay as they are."""
+    was = scene.world.name if scene.world else "none"
+    world = bpy.data.worlds.new("probe hdri")
+    world.use_nodes = True
+    nodes = world.node_tree.nodes
+    background = next(node for node in nodes if node.type == 'BACKGROUND')
+    background.inputs["Strength"].default_value = strength
+    environment = nodes.new("ShaderNodeTexEnvironment")
+    environment.image = bpy.data.images.load(path)
+    world.node_tree.links.new(environment.outputs["Color"], background.inputs["Color"])
+    scene.world = world
+    return "world: HDRI %s strength %g (file's world %s not used)" % (bpy.path.basename(path), strength, was)
+
+
 def render():
     """One still with one change in memory, timed. See the header of this file."""
     import os
@@ -441,10 +516,32 @@ def render():
         cprefs.get_devices_for_type(backend)
         for device in cprefs.devices:
             device.use = (device.type == backend)
-    if samples != "file":
+    if samples.startswith("viewport"):
+        # Stand-in for the Rendered viewport: its sampling and denoising, its size.
+        size = samples.partition(":")[2]
+        if size:
+            scene.render.resolution_x, scene.render.resolution_y = (int(v) for v in size.split("x"))
+            scene.render.resolution_percentage = 100
+        c.samples = c.preview_samples
+        c.use_adaptive_sampling = c.use_preview_adaptive_sampling
+        c.adaptive_threshold = c.preview_adaptive_threshold
+        c.adaptive_min_samples = 0
+        c.use_denoising = c.use_preview_denoising
+        c.denoiser = c.preview_denoiser
+        c.time_limit = 0.0
+    elif samples.startswith("file"):
+        cap = samples.partition(":")[2]
+        if cap:
+            c.samples = min(c.samples, int(cap))
+    else:
         c.samples = int(samples)
         c.use_adaptive_sampling = False
         c.time_limit = 0.0
+
+    camera_text = "scene camera " + scene.camera.name if scene.camera else place_camera(scene, hair)
+    hdri = args[7] if len(args) > 7 and not args[7].startswith("--") else ""
+    if hdri:
+        camera_text += "\n" + use_hdri(scene, hdri)
 
     changed = []
     if variant == "hidden":
@@ -478,6 +575,7 @@ def render():
     out.append("output path was %r; file output nodes redirected: %s" % (
         output_path_was, ", ".join(redirected) or "none"))
     out.append("BLENDER_FORK_DISABLE=%r" % os.environ.get("BLENDER_FORK_DISABLE", ""))
+    out.append(camera_text)
     out.append("changed: " + ", ".join(changed[:40]))
     print("BENCH_RENDER preferences: " + device_preferences_text(), flush=True)
 
@@ -505,7 +603,80 @@ def render():
         f.write("\n".join(out) + "\n")
 
 
-if mode == "inspect":
+def viewport():
+    """Time until the Cycles Rendered viewport reaches its sample count. Needs a window and
+    Blender started with --log "render,cycles" --log-level info --log-file <log_file>: Cycles
+    logs "Rendering in main loop is done in <s> seconds." when a viewport session has finished
+    all its samples (and denoising); this script watches the log for that line."""
+    import re
+    import time
+    result_path, log_path = args[1], args[2]
+    wait = float(args[3])
+    variant = args[4]
+    name_part = args[5] if len(args) > 5 else ""
+    hdri = args[6] if len(args) > 6 else ""
+    done_line = re.compile(r"Rendering in main loop is done in ([0-9.e+-]+) seconds")
+    state = {"lines": []}
+
+    def start():
+        scene = bpy.context.scene
+        hair = matching_objects(name_part)
+        changed = apply_variant(variant, hair) if variant != "baseline" else []
+        camera_text = "scene camera " + scene.camera.name if scene.camera else place_camera(scene, hair)
+        if hdri:
+            camera_text += "\n" + use_hdri(scene, hdri)
+        window = bpy.context.window_manager.windows[0]
+        areas = [a for a in window.screen.areas if a.type == 'VIEW_3D']
+        area = max(areas, key=lambda a: a.width * a.height)
+        space = area.spaces[0]
+        space.region_3d.view_perspective = 'CAMERA'
+        state["out"] = ["variant=%s hair objects=%d changed=%d" % (variant, len(hair), len(set(changed))),
+                        "window %dx%d, 3D view %dx%d, overlays=%s" % (
+                            window.width, window.height, area.width, area.height,
+                            space.overlay.show_overlays),
+                        camera_text]
+        state["out"] += cycles_settings_lines(scene)
+        state["out"].append("preferences: " + device_preferences_text())
+        with open(log_path, "rb") as f:
+            f.seek(0, 2)
+            state["position"] = f.tell()
+        state["start"] = time.perf_counter()
+        space.shading.type = 'RENDERED'
+        return None
+
+    def poll():
+        if "start" not in state:
+            return 0.1
+        with open(log_path, "rb") as f:
+            f.seek(state["position"])
+            text = f.read().decode("utf-8", "replace")
+            state["position"] = f.tell()
+        elapsed = time.perf_counter() - state["start"]
+        for line in text.splitlines():
+            match = done_line.search(line)
+            if match:
+                state["out"].append("viewport done: %.2f s after Rendered was set; Cycles render time %s s" % (
+                    elapsed, match.group(1)))
+                finish()
+                return None
+        if elapsed > wait:
+            state["out"].append("viewport NOT done after %.0f s" % elapsed)
+            finish()
+            return None
+        return 0.1
+
+    def finish():
+        with open(result_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(state["out"]) + "\n")
+        bpy.app.timers.register(lambda: bpy.ops.wm.quit_blender(), first_interval=0.1)
+
+    bpy.app.timers.register(start, first_interval=2.0)
+    bpy.app.timers.register(poll, first_interval=2.5)
+
+
+if mode == "viewport":
+    viewport()
+elif mode == "inspect":
     inspect()
 elif mode == "settings":
     settings()
