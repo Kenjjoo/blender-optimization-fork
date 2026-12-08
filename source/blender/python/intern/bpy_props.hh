@@ -15,6 +15,13 @@ namespace blender {
 struct StructRNA;
 
 [[nodiscard]] PyObject *BPY_rna_props();
+
+struct PropertyRNA;
+/**
+ * Fork (option `python_unchanged_write_no_redraw`): true for a `bpy.props` property that has a
+ * Python `get` or `get_transform` function. Reading such a property runs add-on code.
+ */
+[[nodiscard]] bool BPY_fork_prop_has_python_getter(PropertyRNA *prop);
 /**
  * Run this on exit, clearing all Python callback users and disable the RNA callback,
  * as it would be called after Python has already finished.

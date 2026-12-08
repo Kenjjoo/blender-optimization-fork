@@ -712,6 +712,14 @@ static void bpy_prop_array_matrix_swap_row_column_vn(float *values,
  * \{ */
 
 /* callbacks */
+bool BPY_fork_prop_has_python_getter(PropertyRNA *prop)
+{
+  const BPyPropStore *prop_store = static_cast<const BPyPropStore *>(
+      RNA_property_py_data_get(prop));
+  return prop_store != nullptr &&
+         (prop_store->py_data.get_fn != nullptr || prop_store->py_data.get_transform_fn != nullptr);
+}
+
 static void bpy_prop_update_fn(bContext *C, PointerRNA *ptr, PropertyRNA *prop)
 {
   /* Fork (option `python_unchanged_write_no_redraw`): whatever the Python update function does

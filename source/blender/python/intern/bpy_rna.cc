@@ -588,7 +588,7 @@ namespace blender {
  * update keep working.
  *
  * Only booleans, integers, floats and enums, single or in small arrays, are compared. Anything
- * else counts as changed.
+ * else counts as changed, and so does a `bpy.props` property with a Python getter.
  */
 class ForkPyWrite {
   PointerRNA *ptr_ = nullptr;
@@ -652,6 +652,11 @@ class ForkPyWrite {
     if (ptr == nullptr || !RNA_property_update_check(prop) ||
         !fork::option_enabled(fork::Option::PythonUnchangedWriteNoRedraw))
     {
+      return;
+    }
+    if (BPY_fork_prop_has_python_getter(prop)) {
+      /* Reading the value would run the add-on's own getter two more times per write, and a
+       * getter need not reflect what was written. Such a property always counts as changed. */
       return;
     }
     const bContext *C = BPY_context_get();

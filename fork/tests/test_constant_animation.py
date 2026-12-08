@@ -217,5 +217,96 @@ play("S10b", rec_ob, a, (3, 4))
 a.location[1] = 6.0  # Not animated: must stay.
 play("S10c", rec_ob, a, (5, 6))
 
+# S11 to S15 (from the code review, work log entry 23): a change that tags only the Action,
+# followed directly by a frame change with no evaluation in between.
+
+def two_actions():
+    """An object with a constant action assigned, and a second, changing action kept aside."""
+    scene = new_scene()
+    bpy.ops.mesh.primitive_cube_add()
+    ob = bpy.context.active_object
+    ob.location = (2.0, 0.0, 0.0)
+    ob.keyframe_insert("location", index=0, frame=1)
+    ob.keyframe_insert("location", index=0, frame=50)
+    constant = ob.animation_data.action
+    slot = ob.animation_data.action_slot
+    changing = constant.copy()
+    for layer in changing.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                for fcu in bag.fcurves:
+                    fcu.keyframe_points[0].co.y = 0.0
+                    fcu.keyframe_points[-1].co.y = 49.0
+                    for kp in fcu.keyframe_points:
+                        kp.interpolation = 'LINEAR'
+                    fcu.update()
+    ob.animation_data.action = constant
+    ob.animation_data.action_slot = slot
+    return ob, constant, changing
+
+
+# S11: assign a changing action in place of the constant one, then change the frame at once.
+ob, constant, changing = two_actions()
+play("S11a", rec_ob, ob, (1, 2, 3))
+ob.animation_data.action = changing
+if ob.animation_data.action_slot is None and changing.slots:
+    ob.animation_data.action_slot = changing.slots[0]
+play("S11b", rec_ob, ob, (10, 11, 12))
+ob.animation_data.action = constant
+if ob.animation_data.action_slot is None and constant.slots:
+    ob.animation_data.action_slot = constant.slots[0]
+play("S11c", rec_ob, ob, (20, 21))
+
+# S12: mute and unmute the only curve of a changing action, and of a constant one.
+ob, constant, changing = two_actions()
+ob.animation_data.action = changing
+if ob.animation_data.action_slot is None and changing.slots:
+    ob.animation_data.action_slot = changing.slots[0]
+play("S12a", rec_ob, ob, (5, 6))
+for fcu in fcurves_of(ob):
+    fcu.mute = True
+play("S12b-muted", rec_ob, ob, (7, 8))
+for fcu in fcurves_of(ob):
+    fcu.mute = False
+play("S12c-unmuted", rec_ob, ob, (9, 10))
+
+# S13: make a constant curve change by moving a key, change the frame at once, repeatedly.
+ob, constant, changing = two_actions()
+play("S13a", rec_ob, ob, (1, 2))
+for value in (5.0, 2.0, 7.0):
+    for fcu in fcurves_of(ob):
+        fcu.keyframe_points[-1].co.y = value
+        fcu.update()
+    play("S13b-%g" % value, rec_ob, ob, (bpy.context.scene.frame_current + 1,
+                                        bpy.context.scene.frame_current + 2))
+
+# S14: add and remove a curve modifier on a constant curve.
+ob, constant, changing = two_actions()
+play("S14a", rec_ob, ob, (1, 2))
+for fcu in fcurves_of(ob):
+    modifier = fcu.modifiers.new('NOISE')
+    modifier.strength = 3.0
+play("S14b-noise", rec_ob, ob, (3, 4, 5))
+for fcu in fcurves_of(ob):
+    fcu.modifiers.remove(fcu.modifiers[0])
+play("S14c-removed", rec_ob, ob, (6, 7))
+
+# S15: the same action on two objects; one of them is switched to the changing action.
+ob, constant, changing = two_actions()
+bpy.ops.mesh.primitive_cube_add()
+other = bpy.context.active_object
+other.animation_data_create()
+other.animation_data.action = constant
+other.animation_data.action_slot = ob.animation_data.action_slot
+play("S15a", rec_ob, ob, (1, 2))
+rec_ob("S15a-other", other)
+other.animation_data.action = changing
+if other.animation_data.action_slot is None and changing.slots:
+    other.animation_data.action_slot = changing.slots[0]
+for frame in (10, 11, 12):
+    bpy.context.scene.frame_set(frame)
+    rec_ob("S15b", ob)
+    rec_ob("S15b-other", other)
+
 with open(result_path, "w") as f:
     f.write("\n".join(out) + "\n")
