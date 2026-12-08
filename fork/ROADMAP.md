@@ -97,7 +97,9 @@ the step by step timings; the remaining small items above are each around 1 ms o
 
 ### Rendering pipeline
 
-No measurements yet. The first step is a timing breakdown of a real render.
+No measurements yet. The first step is a timing breakdown of a real render. The pipeline, what
+is kept between frames and the candidates are described in
+[plans/07_render_pipeline_study.md](plans/07_render_pipeline_study.md).
 
 | Item | Size | Basis |
 |---|---|---|
