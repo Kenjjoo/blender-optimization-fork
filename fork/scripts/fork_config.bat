@@ -12,6 +12,18 @@ set "FORK_BRANCH=perf"
 
 set "LOG=%ROOT%\build_log.txt"
 
+rem Official Blender release of the same version as the fork is based on, unpacked. Its
+rem precompiled Cycles GPU kernels are copied into the build (see build_unattended.bat):
+rem compiling them needs the CUDA toolkit and the OptiX SDK, which a normal setup lacks.
+rem Must be exactly the release the fork is merged with, or the kernels do not fit.
+set "OFFICIAL=%ROOT%\builds\official_5.3.1"
+
+rem NVIDIA OptiX headers, needed to compile Cycles with OptiX support. Not part of Blender's
+rem library download: get the version in build_files\buildbot\config\blender_version.cmake
+rem from https://github.com/NVIDIA/optix-dev (NVIDIA's license applies) and unpack it here.
+rem Without them the build has no OptiX device, only CUDA.
+if exist "%ROOT%\sdk\optix-dev-9.0.0\include\optix.h" set "OPTIX_ROOT_DIR=%ROOT%\sdk\optix-dev-9.0.0"
+
 rem Visual Studio (2022 or 2026) with the C++ toolset.
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 set "VSPATH="

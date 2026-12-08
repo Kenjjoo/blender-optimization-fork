@@ -32,6 +32,21 @@ rem An older blender.exe may still exist after a failed build, so also look for 
 rem linker and CMake errors in the log.
 powershell -NoProfile -Command "if (Select-String -Path '%LOG%' -Pattern ' error [A-Z]+[0-9]+:|CMake Error|fatal error' -Quiet) { exit 1 } else { exit 0 }"
 if errorlevel 1 goto fail
+
+rem Cycles GPU kernels and the copyright file come from the official release, see OFFICIAL
+rem in fork_config.bat. Without the kernels Cycles renders on the CPU only.
+for %%i in ("%EXE%") do set "BIN=%%~dpi"
+set "KERNELS=5.3\scripts\addons_core\cycles\lib"
+if exist "%OFFICIAL%\%KERNELS%" goto copy_kernels
+echo [%date% %time%] WARNING no GPU kernels: %OFFICIAL% not found >> "%STATUS%"
+echo WARNING: %OFFICIAL% not found. This build renders Cycles on the CPU only.
+goto kernels_done
+:copy_kernels
+robocopy "%OFFICIAL%\%KERNELS%" "%BIN%%KERNELS%" /E /NFL /NDL /NJH /NJS /NP >nul
+copy /y "%OFFICIAL%\copyright.txt" "%BIN%copyright.txt" >nul
+echo [%date% %time%] GPU kernels copied from %OFFICIAL% >> "%STATUS%"
+:kernels_done
+
 echo [%date% %time%] BUILD OK >> "%STATUS%"
 echo.
 echo BUILD OK. Run 04_run_build.bat to start it.
