@@ -7,10 +7,14 @@
 #       <persistent: on|off|file> [samples] > render_log.txt 2>&1
 #   python fork/tests/analyze_render_log.py render_log.txt
 #
+# first_frame: a frame number, or "middle" for the middle of the file's frame range.
 # persistent: "on" or "off" sets Render > Performance > Persistent Data for this run only;
 #             "file" keeps what the file has.
 # samples:    optional number of render samples for this run only, to keep the test short.
 #             Stages outside sampling do not depend on it.
+#
+# Compositor File Output nodes are sent to <image_dir>/file_output_<node> for the run (in
+# memory). The device the user's preferences select is printed but never changed.
 #
 # What this script measures itself (per frame, from Blender's render handlers):
 #   whole frame        from "frame starts" to "image written"
@@ -31,13 +35,20 @@ import bpy
 args = sys.argv[sys.argv.index("--") + 1:]
 result_path = args[0]
 image_dir = args[1]
-first_frame = int(args[2])
 count = int(args[3])
 persistent = args[4] if len(args) > 4 else "file"
 samples = int(args[5]) if len(args) > 5 else 0
 
 scene = bpy.context.scene
+print("BENCH_RENDER file frame range %d-%d, file samples %s" % (
+    scene.frame_start, scene.frame_end, getattr(scene, "cycles", None) and scene.cycles.samples), flush=True)
+# "middle": the run starts in the middle of the file's frame range.
+if args[2] == "middle":
+    first_frame = (scene.frame_start + scene.frame_end - count + 1) // 2
+else:
+    first_frame = int(args[2])
 os.makedirs(image_dir, exist_ok=True)
+print("BENCH_RENDER file output path was %r" % scene.render.filepath, flush=True)
 scene.render.filepath = os.path.join(image_dir, "frame_")
 scene.frame_start = first_frame
 scene.frame_end = first_frame + count - 1
@@ -45,6 +56,46 @@ if persistent in ("on", "off"):
     scene.render.use_persistent_data = (persistent == "on")
 if samples and scene.render.engine == 'CYCLES':
     scene.cycles.samples = samples
+
+# File Output nodes in the compositor write to their own folders. Send them to the image folder
+# too (in memory only, the file is never saved), so that nothing is written next to the scene.
+redirected = []
+
+
+def redirect_file_outputs(tree, seen):
+    if tree is None or tree.name in seen:
+        return
+    seen.add(tree.name)
+    for node in tree.nodes:
+        if node.bl_idname == 'CompositorNodeOutputFile':
+            target = os.path.join(image_dir, "file_output_" + bpy.path.clean_name(node.name))
+            if hasattr(node, "directory"):
+                old = node.directory
+                node.directory = target
+            else:
+                old = node.base_path
+                node.base_path = target
+            redirected.append("%s (was %r)" % (node.name, old))
+        elif getattr(node, "node_tree", None) is not None:
+            redirect_file_outputs(node.node_tree, seen)
+
+
+redirect_file_outputs(getattr(scene, "compositing_node_group", None) or getattr(scene, "node_tree", None), set())
+print("BENCH_RENDER file output nodes redirected: %s" % (", ".join(redirected) or "none"), flush=True)
+
+
+def render_device_text():
+    """Which device the preferences select. Read only: no refresh, nothing is written."""
+    try:
+        cprefs = bpy.context.preferences.addons["cycles"].preferences
+    except KeyError:
+        return "cycles preferences not found"
+    used = [d.name + " (" + d.type + ")" for d in cprefs.devices if d.use]
+    return "compute_device_type=%s enabled devices=%s" % (cprefs.compute_device_type, ", ".join(used) or "none")
+
+
+device_text = render_device_text()
+print("BENCH_RENDER preferences: " + device_text, flush=True)
 
 frames = []
 current = {}
@@ -90,6 +141,8 @@ out.append("resolution=%dx%d at %d%% samples=%s denoise=%s" % (
 out.append("persistent data=%s motion blur=%s compositor nodes=%s file format=%s" % (
     scene.render.use_persistent_data, scene.render.use_motion_blur,
     getattr(scene, "use_nodes", None), scene.render.image_settings.file_format))
+out.append("preferences: " + device_text)
+out.append("file output nodes redirected: " + (", ".join(redirected) or "none"))
 out.append("BLENDER_FORK_DISABLE=%r" % os.environ.get("BLENDER_FORK_DISABLE", ""))
 out.append("frames rendered=%d total=%.2f s" % (len(frames), total))
 out.append("")
