@@ -2,9 +2,12 @@
 # file in the background and reports the time per frame, split into stages. Never saves the
 # .blend file; the rendered images go to a folder you name, not to the file's own output path.
 #
-#   blender -b <file.blend> --cycles-print-stats --log "render,cycles" --log-level info \
+#   blender -b <file.blend> --log "render,cycles" --log-level info \
 #       --python fork/tests/bench_render.py -- <result.txt> <image_dir> <first_frame> <count> \
-#       <persistent: on|off|file> [samples] > render_log.txt 2>&1
+#       <persistent: on|off|file> [samples] --cycles-print-stats > render_log.txt 2>&1
+#
+# --cycles-print-stats must come after "--": Cycles reads it from there (engine.py), and Blender
+# itself takes it for a file name when it comes before.
 #   python fork/tests/analyze_render_log.py render_log.txt
 #
 # first_frame: a frame number, or "middle" for the middle of the file's frame range.
