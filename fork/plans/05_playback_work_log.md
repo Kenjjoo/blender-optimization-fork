@@ -1261,3 +1261,29 @@ Cycles OptiX and CUDA renders OK. The first GPU render of a fresh copy took 90 s
 33 s (CUDA) because the kernels are prepared and cached on first use, as in official Blender;
 later renders of the same scene take about half a second.
 
+## Entry 26: first measurement on a tester's scene
+
+On 2026-12-09 a tester ran `fork/tools/compare_fork_on_off.bat` on one of their own files with
+FLOW Engine 0.1.0. The two reports are from the same build, file, window layout and add-ons;
+only `BLENDER_FORK_DISABLE` differs.
+
+Machine: 32 logical cores, RTX 5080, Vulkan. Scene: 1,651 objects (1,617 visible), one
+armature with 342 bones and 440 constraints, 6,523 drivers, 6,647 shape keys, 988 Bevel
+modifiers, 320,000 vertices after modifiers, Solid shading, one 3D viewport. 53 add-ons
+enabled; their frame handlers cost about 2 ms per frame in both runs.
+
+| | All options off | All on |
+|---|---|---|
+| Scene evaluation, median per frame | 204.5 ms | 10.1 ms |
+| Viewport playback, median per frame | 208.6 ms | 41.7 ms |
+| Frame rate (scene target 24 fps) | 4.7 fps | 24.0 fps |
+
+Playback with the options on is held at the scene's frame rate; evaluation alone would allow
+about 99 fps. The tester had earlier seen about 6 fps in official Blender 5.2 and 60 to 70 fps
+in the fork on the same file by hand.
+
+**Cause, not confirmed:** the scene is not really animated. With thousands of drivers and
+shape keys on a Daz-style character and almost nothing changing over time, stock Blender
+recomputes on every frame whatever has animation data attached, and `skip_constant_animation`
+removes that. This is my reading of the scene description; no run with single options
+switched off was made. The size of the gain is specific to scenes that mostly stand still.

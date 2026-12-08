@@ -34,6 +34,18 @@ Character with particle hair after a Subdivision modifier:
 | Viewport playback (measured before the last change) | 9.9 fps | 28.2 fps |
 | Result (every vertex and hair strand) | – | identical |
 
+A tester's scene, measured on their machine with the fork's changes off and on (a character
+with 6,500 drivers and 6,600 shape keys in a scene of 1,650 objects, most of it not moving
+during playback):
+
+| | Changes off | Changes on |
+|---|---|---|
+| Time to compute one frame | 204.5 ms | 10.1 ms |
+| Viewport playback (target 24 fps) | 4.7 fps | 24.0 fps |
+
+This gain is unusually large because most of that scene stands still: the fork does not
+recompute animation that does not change. Scenes where everything moves gain less.
+
 What it changes
 ---------------
 
