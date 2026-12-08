@@ -5,7 +5,8 @@
 #      blender -b <file.blend> --python fork/tests/hair_cards_probe.py -- inspect <result.txt> [name part]
 #    Lists every mesh object with its vertex count, modifiers and materials (render method,
 #    whether alpha is connected, texture sizes). With a name part, only objects whose name
-#    contains it. Use it to find the hair objects and to see which settings could matter.
+#    contains it; with "collection:<name>", the meshes in the collections of that name.
+#    Use it to find the hair objects and to see which settings could matter.
 #
 # 2. Play the scene with one thing changed (needs a window: run_on_hidden_desktop.ps1):
 #      set BLENDER_FORK_FRAME_LOG=<log.txt>
@@ -35,11 +36,30 @@ args = sys.argv[sys.argv.index("--") + 1:]
 mode = args[0]
 
 
+def matching_collections(name):
+    """Collections named `name`, ignoring case and a ".001"-style suffix."""
+    def base(text):
+        head, dot, tail = text.rpartition(".")
+        return head if dot and tail.isdigit() else text
+    return [c for c in bpy.data.collections if base(c.name).lower() == name.lower()]
+
+
 def matching_objects(name_part):
+    """Mesh objects in the scene. A name part selects by object name; "collection:<name>" selects
+    the meshes in the collections of that name, their child collections included."""
     objects = [ob for ob in bpy.context.scene.objects if ob.type == 'MESH']
-    if name_part:
+    if name_part.lower().startswith("collection:"):
+        members = set()
+        for collection in matching_collections(name_part.partition(":")[2]):
+            members.update(collection.all_objects)
+        objects = [ob for ob in objects if ob in members]
+    elif name_part:
         objects = [ob for ob in objects if name_part.lower() in ob.name.lower()]
     return objects
+
+
+def collection_parents(collection):
+    return [c.name for c in bpy.data.collections if collection.name in c.children]
 
 
 def material_alpha_links(material):
@@ -85,6 +105,17 @@ def inspect():
     scene = bpy.context.scene
     out.append("engine=%s fps=%d frames=%d-%d" % (
         scene.render.engine, scene.render.fps, scene.frame_start, scene.frame_end))
+    animated = [ob for ob in scene.objects if ob.animation_data and ob.animation_data.action]
+    drivers = sum(len(ob.animation_data.drivers) for ob in scene.objects if ob.animation_data)
+    out.append("actions in file=%d objects with an action=%d (%s) object drivers=%d" % (
+        len(bpy.data.actions), len(animated), ", ".join(ob.name for ob in animated[:10]), drivers))
+    if name_part.lower().startswith("collection:"):
+        for collection in matching_collections(name_part.partition(":")[2]):
+            out.append("collection %s (in %s): %d objects" % (
+                collection.name, ", ".join(collection_parents(collection)) or "scene",
+                len(collection.all_objects)))
+    rows_verts = sum(row[0] for row in rows)
+    out.append("evaluated verts of listed objects=%d" % rows_verts)
     for evaluated_verts, ob in rows:
         visible = ob.visible_get()
         out.append("")
