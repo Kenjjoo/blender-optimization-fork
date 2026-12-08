@@ -433,6 +433,11 @@ def write_report():
         pass
     print(text)
     print("Performance report " + saved)
+    if os.environ.get("BLENDER_PERF_REPORT_QUIT"):
+        # Started by compare_fork_on_off.bat: close when done. Leaving this way does not
+        # write a "Recover Last Session" file, so the user's own one is kept.
+        sys.stdout.flush()
+        os._exit(0)
 
 
 add("Blender performance report")
