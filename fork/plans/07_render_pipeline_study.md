@@ -93,6 +93,40 @@ A first measurement plan, on the production scene, a few frames, GPU:
 Already parallel and probably not worth touching: texture loading, shader compilation, BVH
 builds per geometry, object and light updates.
 
+## Measurement tools, prepared and not yet run
+
+- `fork/tests/bench_render.py` renders a few frames of an existing file in the background and
+  times each frame from Blender's render handlers: the whole frame, everything until the
+  render is done, and saving. It can switch Persistent Data on or off and lower the sample
+  count for the run only. Images go to a separate folder; the file is never saved.
+- `fork/tests/analyze_render_log.py` reads the log of that run and adds what Cycles reports
+  itself: export time, engine total, sampling, and the scene preparation report.
+
+Both are syntax-checked only. The log wording they look for was taken from the source and has
+not been seen in a real log yet.
+
+## Design notes for the export candidates (R2, R3)
+
+**Mesh export (R2).** `create_mesh` in `cycles/blender/mesh.cpp` fills arrays whose final size
+is known up front (`resize_mesh`), in plain loops: one over vertices for positions, one for
+vertex normals, one over triangles for indices, smooth flags and shader indices, one for
+corner normals, then one per attribute (UV maps, colours, generic attributes). Every loop
+writes element `i` from input element `i`, so each can become a parallel loop with no change
+in what is written. Motion blur vertex positions and the undeformed coordinates are the same
+kind of loop. The work is about a dozen loops in one file, behind one switch.
+
+**Particle hair export (R3).** `ExportCurveSegments` in `cycles/blender/curves.cpp` already
+counts curves and keys first and resizes once, then fills key positions, radii and the
+per-key attribute in a nested loop that carries two running counters. Making it parallel
+needs the per-curve first-key offsets computed first (a running sum), after which each curve
+can be filled independently. The data it reads is gathered by `ObtainCacheParticleData`,
+which asks the particle system for every key of every strand through Blender's API and
+appends to growing arrays; that part is the harder one, and probably the larger cost.
+
+A mesh that has particle hair is exported on the calling thread, not in the pool
+(`object.cpp`, `sync_hair`), because the hair export uses the particle system through
+Blender's API. Whether that restriction is still needed has to be checked before touching it.
+
 ## What I do not know yet
 
 - How the time actually splits on the production scene. Everything above is ranked by

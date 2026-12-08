@@ -1,0 +1,109 @@
+# Where does the time of a rendered animation frame go? Renders a few frames of an existing
+# file in the background and reports the time per frame, split into stages. Never saves the
+# .blend file; the rendered images go to a folder you name, not to the file's own output path.
+#
+#   blender -b <file.blend> --cycles-print-stats --log "render,cycles" --log-level info \
+#       --python fork/tests/bench_render.py -- <result.txt> <image_dir> <first_frame> <count> \
+#       <persistent: on|off|file> [samples] > render_log.txt 2>&1
+#   python fork/tests/analyze_render_log.py render_log.txt
+#
+# persistent: "on" or "off" sets Render > Performance > Persistent Data for this run only;
+#             "file" keeps what the file has.
+# samples:    optional number of render samples for this run only, to keep the test short.
+#             Stages outside sampling do not depend on it.
+#
+# What this script measures itself (per frame, from Blender's render handlers):
+#   whole frame        from "frame starts" to "image written"
+#   until render done  everything before the image is saved: scene evaluation, export to the
+#                      render engine, the engine's own preparation, sampling, denoising
+#   save               writing the image file
+# The split of "until render done" into evaluation, export, preparation and sampling comes
+# from the render engine's own log lines; analyze_render_log.py collects those.
+#
+# Compare runs: persistent off against on, and the fork against the fork started with
+# BLENDER_FORK_DISABLE=all (stock behaviour).
+import os
+import sys
+import time
+
+import bpy
+
+args = sys.argv[sys.argv.index("--") + 1:]
+result_path = args[0]
+image_dir = args[1]
+first_frame = int(args[2])
+count = int(args[3])
+persistent = args[4] if len(args) > 4 else "file"
+samples = int(args[5]) if len(args) > 5 else 0
+
+scene = bpy.context.scene
+os.makedirs(image_dir, exist_ok=True)
+scene.render.filepath = os.path.join(image_dir, "frame_")
+scene.frame_start = first_frame
+scene.frame_end = first_frame + count - 1
+if persistent in ("on", "off"):
+    scene.render.use_persistent_data = (persistent == "on")
+if samples and scene.render.engine == 'CYCLES':
+    scene.cycles.samples = samples
+
+frames = []
+current = {}
+
+
+def on_pre(scene, *_):
+    current.clear()
+    current["frame"] = scene.frame_current
+    current["start"] = time.perf_counter()
+    print("BENCH_RENDER frame %d starts" % scene.frame_current, flush=True)
+
+
+def on_post(scene, *_):
+    current["rendered"] = time.perf_counter()
+
+
+def on_write(scene, *_):
+    current["written"] = time.perf_counter()
+    if "start" in current and "rendered" in current:
+        frames.append(dict(current))
+        print("BENCH_RENDER frame %d done: whole %.2f s, until render done %.2f s, save %.2f s" % (
+            current["frame"], current["written"] - current["start"],
+            current["rendered"] - current["start"],
+            current["written"] - current["rendered"]), flush=True)
+
+
+bpy.app.handlers.render_pre.append(on_pre)
+bpy.app.handlers.render_post.append(on_post)
+bpy.app.handlers.render_write.append(on_write)
+
+begin = time.perf_counter()
+bpy.ops.render.render(animation=True)
+total = time.perf_counter() - begin
+
+out = []
+out.append("file=%s engine=%s device=%s" % (
+    bpy.path.basename(bpy.data.filepath), scene.render.engine,
+    getattr(scene, "cycles", None) and scene.cycles.device))
+out.append("resolution=%dx%d at %d%% samples=%s denoise=%s" % (
+    scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage,
+    getattr(scene, "cycles", None) and scene.cycles.samples,
+    getattr(scene, "cycles", None) and scene.cycles.use_denoising))
+out.append("persistent data=%s motion blur=%s compositor nodes=%s file format=%s" % (
+    scene.render.use_persistent_data, scene.render.use_motion_blur,
+    getattr(scene, "use_nodes", None), scene.render.image_settings.file_format))
+out.append("BLENDER_FORK_DISABLE=%r" % os.environ.get("BLENDER_FORK_DISABLE", ""))
+out.append("frames rendered=%d total=%.2f s" % (len(frames), total))
+out.append("")
+out.append("frame   whole   until render done   save")
+for frame in frames:
+    out.append("%5d  %6.2f  %18.2f  %5.2f" % (
+        frame["frame"], frame["written"] - frame["start"],
+        frame["rendered"] - frame["start"], frame["written"] - frame["rendered"]))
+if len(frames) > 1:
+    later = frames[1:]
+    out.append("")
+    out.append("first frame: %.2f s; later frames: %.2f s on average" % (
+        frames[0]["written"] - frames[0]["start"],
+        sum(f["written"] - f["start"] for f in later) / len(later)))
+with open(result_path, "w", encoding="utf-8") as f:
+    f.write("\n".join(out) + "\n")
+print("\n".join(out))

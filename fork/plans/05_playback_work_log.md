@@ -1081,3 +1081,29 @@ Published on 2026-12-08 as the pre-release `test-2`, built from commit `2a94387e
 comparison checks and the cloth check, and was looked at in a window (title bar, banner,
 About box).
 
+### Follow-up: why the "last modifier" check does not trigger (read from the code, 2026-12-08)
+
+The problem needs the final mesh to ask for undeformed coordinates while Subdivision is the
+last enabled modifier. Reading the code, the only source of such a request is the viewport:
+`ED_view3d_datamask` adds it for Material Preview, Rendered and Texture shading (and for Solid
+with vertex colours), `wm_event_do_depsgraph` writes it to the scene on every pass of the event
+loop, and the mesh update reads it from the *evaluated* scene. No modifier, Geometry Nodes
+dependency or parent relation asks another object for these coordinates, so the case cannot
+be set up without a window.
+
+What is not established: whether, in the check as written (shading switched from a timer,
+frames stepped with `frame_set`), the evaluated scene had received the request by the time
+the mesh was evaluated. If it had not, no coordinates were kept in the first place and the
+check could not fail on any build. To settle it, the next windowed run needs a small
+diagnostic that reports, per mesh update, whether the coordinates were requested and whether
+the kept ones were recorded or used. That is a code change and a build, so it waits.
+
+### Tool for testers
+
+`fork/tools/performance_report.py` (linked from `fork/TESTING.md`): run inside any Blender,
+it measures scene evaluation and viewport playback on the open file and writes a text report
+with the program version, graphics card, add-ons, counts of what is in the scene, and the
+time each add-on's own handlers take per frame. It also lists handler functions that are
+registered more than once. Checked in background mode on the fork and the stock copy, and
+used once by a tester in a window.
+

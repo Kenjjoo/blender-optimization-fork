@@ -49,6 +49,25 @@ The names are in the [options table](README.md).
   add-ons enabled) and your CPU.
 - **Crashes**: what you did, and the crash file Blender writes to your temp folder.
 
+## Sending a performance report
+
+[tools/performance_report.py](tools/performance_report.py) measures playback of the open file
+and writes a text report. It changes nothing and saves nothing.
+
+1. Open your `.blend` file, go to the Scripting workspace, open the script in the Text Editor
+   and press Run Script.
+2. Leave Blender alone for about 25 seconds while the animation plays.
+3. The report is saved in your home folder as `blender_perf_report_<version>.txt`.
+
+It works in official Blender too. The most useful set is three reports from the same file,
+with the same window size and viewport shading: official Blender, this build, and this build
+started with `BLENDER_FORK_DISABLE=all`. The third shows whether a difference comes from this
+fork's changes or from the Blender version.
+
+The report lists the program version, graphics card, enabled add-ons, counts of what is in
+the scene (no object names), the time each add-on's own code takes per frame, and the
+playback timings. Delete any line you do not want to share.
+
 ## What to expect
 
 The gains depend on the scene. The changes so far help most with:
