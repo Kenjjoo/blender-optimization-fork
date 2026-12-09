@@ -1,8 +1,13 @@
 # Render pipeline study (Cycles animation render)
 
-Read from the source of the fork at official 5.3.1, on 2026-12-08. **Nothing here is measured
-yet.** Earlier source surveys in this project were wrong more than once, so every candidate
-below is to be measured on a real render before any code is written.
+Read from the source of the fork at official 5.3.1, on 2026-12-08. Earlier source surveys in
+this project were wrong more than once, so every candidate below is to be measured on a real
+render before any code is written.
+
+**Measured on the GPU on 2026-12-09:** see [Measured on the GPU](#measured-on-the-gpu-2026-12-09)
+below. In short: on the production scene, Persistent Data saves 4.1 s per frame. Outside
+sampling, the largest stages are preparation (mostly texture loading), then compositor and
+saving, then export. The fork's existing changes give 0.1 s per frame in rendering.
 
 This replaces section C of [02_optimization_candidates.md](02_optimization_candidates.md) as
 the starting point for render work; the candidates there were checked again and are carried
@@ -52,25 +57,95 @@ new code:
   `particle_keep_tessfaces`, `skip_constant_animation`): only help **with Persistent Data
   on**, because without it the graph that holds them is thrown away after every frame.
 
-None of this has been measured on a render.
+Measured on the GPU (below): 0.1 s per frame, all of it in export, with Persistent Data off and
+on alike. Scene evaluation of this scene's render layer is only 0.4 s per frame (0.9 s on the
+first frame), so there is little left for stage 2 to gain in rendering.
 
 ## How to measure, with what Blender already has
 
 No code changes needed for a first breakdown:
 
-- `blender -b file.blend --cycles-print-stats -f <frame>` prints Cycles' own timing report for
-  scene preparation, stage by stage (`cycles/blender/session.cpp:442-452`).
+- `--cycles-print-stats` (after `--` on the command line; before it, Blender takes it for a
+  file name) prints Cycles' "Update statistics". **Measured: not usable for this.** It is
+  printed once per frame before the upload starts (`scene.cpp`, `Scene::device_update`), so it
+  shows about 0.06 s and nothing for geometry or images. The time stamps of the render's
+  progress lines in the log give the split instead (see `analyze_render_log.py`).
 - `--log "render,cycles" --log-level debug` logs "Total time spent synchronizing data"
   (stage 3), "Total render time" and "Render time (without synchronization)".
 - The fork's frame log and switches (`BLENDER_FORK_DISABLE`) compare stage 2 with and without
   the fork's changes.
 - Two frames in a row with Persistent Data off and on show what the per-frame rebuild costs.
 
-A first measurement plan, on the production scene, a few frames, GPU:
+A first measurement plan, on the production scene, a few frames, GPU (done on 2026-12-09,
+results below):
 
 1. Default settings: total per frame, and the split into stages 2, 3, 5, 6, 7, 10.
 2. The same with Persistent Data on.
 3. Both again with `BLENDER_FORK_DISABLE=all`, to see what the fork already gives.
+
+## Measured on the GPU (2026-12-09)
+
+**Setup.** Fork built with Clang (passes all checks against stock). RTX 5070 Ti, **CUDA**
+(the device the user's preferences select; OptiX not measured). Production scene, frames
+168 to 170 of 40 to 299, 1920 x 2880, PNG, compositor on, no denoising, no motion blur, no
+particle systems, 36 objects. 64 samples for the comparison runs; one frame at the file's own
+350 samples. Background render (`blender -b`), the scene never saved. Tools:
+`bench_render.py` and `analyze_render_log.py` (see below).
+
+**Caveat: textures incomplete.** The scene's texture folders had moved. 604 of its 1,053 image
+paths were redirected in memory; 55 textures the render uses could not be found. Texture loading
+and sampling are therefore somewhat lower than for the complete scene.
+
+**Stages** (mean of frames 2 and 3 of each run, seconds per frame; whole frame includes saving):
+
+| Run | Whole | Evaluation (2) | Export (3) | Preparation (5) | Sampling (6) | Result, compositor, save (8 to 10) |
+|---|---|---|---|---|---|---|
+| A: Persistent Data off, fork | 23.40 | 0.44 | 1.17 | 2.94 | 16.96 | 1.91 |
+| A repeated | 23.44 | 0.42 | 1.18 | 2.95 | 17.03 | 1.86 |
+| B: Persistent Data on, fork | 19.30 | 0.08 | 0.14 | 0.59 | 16.93 | 1.57 |
+| C: Persistent Data off, `BLENDER_FORK_DISABLE=all` | 23.52 | 0.46 | 1.25 | 2.97 | 16.95 | 1.89 |
+| D: Persistent Data on, `BLENDER_FORK_DISABLE=all` | 19.41 | 0.08 | 0.27 | 0.66 | 16.94 | 1.48 |
+| 350 samples, Persistent Data off, fork (one frame) | 100.43 | 0.92 | 1.22 | 2.97 | 93.31 | 2.02 |
+
+Saving the PNG alone (Blender's own "Saving:" figure) is 0.65 to 0.73 s of the last column.
+
+- **Spread:** run A and its repeat differ by 0.04 s per frame (0.2%).
+- **Persistent Data (A against B): -4.1 s per frame**, 17.5% at 64 samples, about 4% at 350.
+  Preparation -2.35 s, export -1.03 s, evaluation -0.36 s, result/compositor/save -0.34 s.
+  Sampling unchanged. GPU memory with it on was not recorded.
+- **The fork (A against C, B against D): -0.12 and -0.11 s per frame**, all in export. Small,
+  but three times the spread and the same direction in every frame pair.
+- **First frame:** 0.6 to 1.7 s slower than later frames (evaluation 0.9 s instead of 0.4 s).
+  The GPU kernels were already cached, so there was no long kernel compile.
+- **Sampling share:** 72% of the frame at 64 samples with Persistent Data off, 88% with it on,
+  93% at the file's 350 samples.
+
+**What preparation consists of** (frame 169 of run A, from the progress lines): texture
+loading 1.73 s, warnings for the missing textures 0.31 s (would not exist in a complete scene),
+mesh update 0.25 s, BVH builds 0.31 s, the rest about 0.3 s, including loading the GPU kernel,
+which the log shows **every frame** with Persistent Data off. With Persistent Data on only the
+mesh update and BVH builds (about 0.6 s) are left.
+
+**Ranking after the measurement** (Persistent Data off, the default; 6.4 s per frame outside
+sampling):
+
+1. **Preparation, 2.9 s → R1.** Texture loading and the kernel load are repeated every frame
+   because the session is freed. Persistent Data removes 2.35 s of it; R1's idea, keeping the
+   device, kernels and textures without keeping the whole scene, targets that part. Texture
+   loading itself is parallel already (as read), so the gain is in not repeating it.
+2. **Result, compositor and saving, 1.9 s → R6 and R7.** Saving is 0.65 s (R6). The other
+   1.2 s is handing the result back plus the compositor; how it splits between R7's copies and
+   the compositor itself was not measured. With Persistent Data on this becomes the largest
+   stage outside sampling.
+3. **Export, 1.2 s → R2.** R3 does not apply to this scene (no particle hair).
+4. Evaluation, 0.4 s: too small for a render candidate here.
+
+Not visible in this scene: R4 (motion blur off), R5, R8, R10 (no measurable volume
+preparation), R11 (EEVEE). R9 is small here: all BVH work is 0.3 s, and the run used CUDA.
+
+The CPU-only first try (2026-12-07, frames 100 to 102, 32 samples, in
+[05_playback_work_log.md](05_playback_work_log.md)) gave the same picture for export (1.2 to
+1.5 s) and evaluation; its preparation figure (0.45 s) was without a GPU upload.
 
 ## Candidates, in the order I would measure them
 
@@ -93,17 +168,20 @@ A first measurement plan, on the production scene, a few frames, GPU:
 Already parallel and probably not worth touching: texture loading, shader compilation, BVH
 builds per geometry, object and light updates.
 
-## Measurement tools, prepared and not yet run
+## Measurement tools
 
 - `fork/tests/bench_render.py` renders a few frames of an existing file in the background and
-  times each frame from Blender's render handlers: the whole frame, everything until the
-  render is done, and saving. It can switch Persistent Data on or off and lower the sample
-  count for the run only. Images go to a separate folder; the file is never saved.
-- `fork/tests/analyze_render_log.py` reads the log of that run and adds what Cycles reports
-  itself: export time, engine total, sampling, and the scene preparation report.
+  times each whole frame from Blender's render handlers. It can switch Persistent Data on or
+  off, lower the sample count and start in the middle of the frame range, for the run only.
+  Images and compositor File Output nodes go to a separate folder; textures that moved can be
+  redirected in memory (`BENCH_RENDER_REMAP`); the file is never saved. Its own "save" column
+  is always about 0: `render_post` and `render_write` both run after the image is written.
+- `fork/tests/analyze_render_log.py` reads the log of that run: Cycles' export, engine total
+  and sampling figures, the split by progress-line time stamps (evaluation, export,
+  preparation, sampling, result/compositor/save), the save time from Blender's "Saving:"
+  line, and the device lines that show which GPU and backend rendered.
 
-Both are syntax-checked only. The log wording they look for was taken from the source and has
-not been seen in a real log yet.
+Both were used for the GPU measurement on 2026-12-09.
 
 ## Design notes for the export candidates (R2, R3)
 
@@ -129,11 +207,10 @@ Blender's API. Whether that restriction is still needed has to be checked before
 
 ## What I do not know yet
 
-- How the time actually splits on the production scene. Everything above is ranked by
-  reading, and the ranking will change after the first measurement.
-- How much of stage 2 at render settings differs from the viewport: render-level
-  Subdivision, hair child counts and modifiers enabled only for render can make it much
-  heavier than the 18 ms measured for playback.
+- OptiX: the measurement used CUDA. OptiX would change sampling and the BVH builds.
+- How the 1.2 s after sampling splits between handing the result back (R7) and the compositor.
+- The scene with all its textures: 55 were missing, so texture loading is somewhat low.
 - Whether Persistent Data has side effects in this scene (memory on a 16 GB card, add-ons that
-  assume a fresh scene per frame).
-- The GPU side of stage 5 (upload, OptiX builds) was read only at the top level.
+  assume a fresh scene per frame). Its time gain is measured; its memory cost is not.
+- Other scenes: this one has no particle hair, no motion blur and no volumes, so R3, R4 and R10
+  could not be judged here.
