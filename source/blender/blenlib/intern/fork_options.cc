@@ -29,6 +29,7 @@ static const char *option_names[] = {
     "subdiv_reuse_structure",
     "particle_keep_tessfaces",
     "python_unchanged_write_no_redraw",
+    "cycles_shadow_skip_unused_nodes",
 };
 
 const char *option_name(const Option option)

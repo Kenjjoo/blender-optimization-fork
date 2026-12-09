@@ -236,6 +236,14 @@ class SVMCompiler {
 
     /* Node features that can be compiled. */
     uint64_t node_feature_mask;
+
+    /* Fork (cycles_shadow_skip_unused_nodes): nodes whose result can change how much light the
+     * surface lets through to a shadow ray. Filled on first use, see
+     * #SVMCompiler::fork_shadow_needed_ensure. */
+    ShaderNodeSet fork_shadow_needed;
+    bool fork_shadow_needed_valid = false;
+    /* Some node of the graph can make the surface transparent. */
+    bool fork_shadow_any_transparent = false;
   };
 
   ShaderNodeType node_type(const ShaderNode *shader_node,
@@ -266,6 +274,10 @@ class SVMCompiler {
   void generate_node(ShaderNode *node, ShaderNodeSet &done);
   void generate_aov_node(ShaderNode *node, CompilerState *state);
   void generate_closure_node(ShaderNode *node, CompilerState *state);
+  /* Fork (cycles_shadow_skip_unused_nodes), see svm.cpp. */
+  void fork_shadow_needed_ensure(CompilerState *state);
+  bool fork_generate_closure_dependencies(ShaderNode *node, CompilerState *state);
+  int fork_stack_find_free_float();
   void generated_shared_closure_nodes(ShaderNode *root_node,
                                       ShaderNode *node,
                                       CompilerState *state,

@@ -50,6 +50,12 @@ enum class Option {
   ParticleKeepTessfaces = 11,
   /** During playback, a Python write that leaves a value unchanged does not redraw editors. */
   PythonUnchangedWriteNoRedraw = 12,
+  /**
+   * Cycles: shadow rays skip shader nodes that cannot change how much light a surface lets
+   * through. Read by Cycles itself (`intern/cycles/scene/svm.cpp`), which does not link this
+   * library; listed here so the name is known.
+   */
+  CyclesShadowSkipUnusedNodes = 13,
 };
 
 /**

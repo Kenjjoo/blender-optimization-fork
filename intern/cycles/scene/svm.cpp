@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0 */
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
+#include <string_view>
 
 #include "device/device.h"
 
@@ -755,6 +757,335 @@ void SVMCompiler::generate_svm_nodes(const ShaderNodeSet &nodes, CompilerState *
   }
 }
 
+/* -------------------------------------------------------------------- */
+/* Fork: shadow rays skip the nodes they do not need (cycles_shadow_skip_unused_nodes).
+ *
+ * A shadow ray that passes a transparent surface evaluates the surface's whole shader, but uses
+ * one number from it: how much light goes through (`closure_transparent_extinction`). For a
+ * hair card that means the colour, normal and roughness textures are looked up for every card
+ * layer a shadow ray crosses, although only the alpha texture matters.
+ *
+ * For closures whose effect on that number is known, the nodes that only feed the other inputs
+ * are put behind a jump that shadow rays take. The jump uses node types the kernel already has
+ * (Light Path "Is Shadow Ray", NODE_JUMP_IF_ONE, NODE_JUMP_IF_ZERO), so the precompiled GPU
+ * kernels work unchanged:
+ *
+ *     is_shadow = Light Path: Is Shadow Ray
+ *     if is_shadow: goto zero
+ *     <nodes only needed for the look of the surface>
+ *     if not is_shadow: goto end
+ *   zero:
+ *     <write zeros to the outputs of those nodes that are still read later>
+ *   end:
+ *
+ * Zeros, not stale stack contents, so that the closure node reads defined values (the same as a
+ * black texture) on a shadow ray. Nothing that is skipped can change the transparency:
+ * `fork_shadow_needed` holds every node that feeds an input which can, over the whole graph,
+ * and such nodes are never put behind the jump. Other rays run the same nodes as before.
+ *
+ * Switch off with BLENDER_FORK_DISABLE=cycles_shadow_skip_unused_nodes (or "all"). Cycles does
+ * not link Blender's libraries, so the variable is read here; keep the name in sync with
+ * `BLI_fork_options.hh`. */
+
+static bool fork_shadow_skip_enabled()
+{
+  static const bool enabled = []() {
+    const char *value = std::getenv("BLENDER_FORK_DISABLE");
+    if (value == nullptr) {
+      return true;
+    }
+    std::string_view remaining = value;
+    while (true) {
+      const size_t separator = remaining.find(',');
+      std::string_view name = remaining.substr(0, separator);
+      while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) {
+        name.remove_prefix(1);
+      }
+      while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) {
+        name.remove_suffix(1);
+      }
+      if (name == "all" || name == "cycles_shadow_skip_unused_nodes") {
+        return false;
+      }
+      if (separator == std::string_view::npos) {
+        return true;
+      }
+      remaining.remove_prefix(separator + 1);
+    }
+  }();
+  return enabled;
+}
+
+/* The closure nodes whose transparency to a shadow ray is known. For every other closure node
+ * all inputs count as needed, which leaves it exactly as in stock. */
+enum ForkShadowClosure {
+  FORK_SHADOW_CLOSURE_UNKNOWN,
+  /* Lets no light through whatever its inputs are: Diffuse, Translucent. */
+  FORK_SHADOW_CLOSURE_OPAQUE,
+  /* Principled BSDF without transmission: lets `1 - Alpha` through. With transmission the thin
+   * wall glass can turn into a transparent closure depending on roughness and IOR, so a
+   * Principled BSDF with a linked or non-zero Transmission Weight is treated as unknown. */
+  FORK_SHADOW_CLOSURE_PRINCIPLED_ALPHA,
+};
+
+static ForkShadowClosure fork_shadow_closure_kind(ShaderNode *node)
+{
+  if (node->type == DiffuseBsdfNode::get_node_type() ||
+      node->type == TranslucentBsdfNode::get_node_type())
+  {
+    return FORK_SHADOW_CLOSURE_OPAQUE;
+  }
+  if (node->type == PrincipledBsdfNode::get_node_type()) {
+    ShaderInput *transmission = node->input("Transmission Weight");
+    if (transmission == nullptr || transmission->link != nullptr) {
+      return FORK_SHADOW_CLOSURE_UNKNOWN;
+    }
+    /* The kernel clamps to 0..1 and tests against a small cutoff; NaN fails this test too. */
+    if (!(node->get_float(transmission->socket_type) <= 0.0f)) {
+      return FORK_SHADOW_CLOSURE_UNKNOWN;
+    }
+    return FORK_SHADOW_CLOSURE_PRINCIPLED_ALPHA;
+  }
+  return FORK_SHADOW_CLOSURE_UNKNOWN;
+}
+
+/* Can the value of this input change how much light the node lets through to a shadow ray? */
+static bool fork_shadow_input_needed(ShaderNode *node, const ShaderInput *input)
+{
+  /* The mix weight scales the transparent part and decides whether the closure runs at all. */
+  if (input == node->input("SurfaceMixWeight")) {
+    return true;
+  }
+  switch (fork_shadow_closure_kind(node)) {
+    case FORK_SHADOW_CLOSURE_OPAQUE:
+      return false;
+    case FORK_SHADOW_CLOSURE_PRINCIPLED_ALPHA:
+      return input == node->input("Alpha");
+    case FORK_SHADOW_CLOSURE_UNKNOWN:
+      break;
+  }
+  return true;
+}
+
+/* Collect every node that feeds an input which can change the transparency to a shadow ray,
+ * over the whole graph and not only the closure being generated: a texture that feeds the Base
+ * Color of one closure and the Alpha of another must still run on shadow rays. */
+void SVMCompiler::fork_shadow_needed_ensure(CompilerState *state)
+{
+  if (state->fork_shadow_needed_valid) {
+    return;
+  }
+  state->fork_shadow_needed_valid = true;
+
+  const ShaderNodeSet none_done;
+  for (ShaderNode *node : current_graph->nodes) {
+    if (node->has_surface_transparent()) {
+      state->fork_shadow_any_transparent = true;
+    }
+    bool has_closure_output = false;
+    for (const ShaderOutput *output : node->outputs) {
+      if (output->type() == SocketType::CLOSURE) {
+        has_closure_output = true;
+        break;
+      }
+    }
+    if (!has_closure_output) {
+      /* Reached as a dependency of a closure node, if it matters at all. */
+      continue;
+    }
+    for (ShaderInput *input : node->inputs) {
+      if (input->link == nullptr || input->type() == SocketType::CLOSURE) {
+        continue;
+      }
+      if (fork_shadow_input_needed(node, input)) {
+        find_dependencies(state->fork_shadow_needed, none_done, input);
+      }
+    }
+  }
+
+  /* Nodes written to render passes keep their place in the program. */
+  for (ShaderNode *node : state->aov_nodes) {
+    state->fork_shadow_needed.insert(node);
+  }
+}
+
+/* One unused float on the stack, marked as used, or -1. Unlike #stack_find_offset this does not
+ * fail the compilation when the stack is full: the optimization is then left out. */
+int SVMCompiler::fork_stack_find_free_float()
+{
+  for (int i = 0; i < SVM_STACK_SIZE; i++) {
+    if (active_stack.users[i] == 0) {
+      active_stack.users[i] = 1;
+      max_stack_use = max(i + 1, max_stack_use);
+      return i;
+    }
+  }
+  return -1;
+}
+
+/* Generate the dependencies of a closure node, with those a shadow ray does not need behind a
+ * jump. Returns false when the stock code has to generate them (nothing has been generated
+ * then). */
+bool SVMCompiler::fork_generate_closure_dependencies(ShaderNode *node, CompilerState *state)
+{
+  if (current_type != SHADER_TYPE_SURFACE || !fork_shadow_skip_enabled()) {
+    return false;
+  }
+  if (fork_shadow_closure_kind(node) == FORK_SHADOW_CLOSURE_UNKNOWN) {
+    return false;
+  }
+
+  fork_shadow_needed_ensure(state);
+
+  /* A shadow ray only runs the shader of a surface that can be transparent; it stops at any
+   * other surface without running its shader. Leave such materials exactly as in stock. */
+  if (!state->fork_shadow_any_transparent) {
+    return false;
+  }
+
+  /* Inputs a shadow ray needs: generated as in stock. */
+  bool has_other_inputs = false;
+  for (ShaderInput *in : node->inputs) {
+    if (in->link == nullptr) {
+      continue;
+    }
+    if (fork_shadow_input_needed(node, in)) {
+      ShaderNodeSet dependencies;
+      find_dependencies(dependencies, state->nodes_done, in);
+      generate_svm_nodes(dependencies, state);
+    }
+    else {
+      has_other_inputs = true;
+    }
+  }
+  if (!has_other_inputs) {
+    return true;
+  }
+
+  /* The other inputs. Their dependencies are split into nodes that always run and nodes shadow
+   * rays skip. Always: nodes that some other input needs for the transparency, and ray tracing
+   * nodes (AO, Bevel, Raycast) with everything they depend on, because they advance the random
+   * number state of the shading point that a later node may read. */
+  ShaderNodeSet remaining;
+  for (ShaderInput *in : node->inputs) {
+    if (in->link != nullptr && !fork_shadow_input_needed(node, in)) {
+      find_dependencies(remaining, state->nodes_done, in);
+    }
+  }
+
+  ShaderNodeSet always;
+  for (ShaderNode *dependency : remaining) {
+    if (state->fork_shadow_needed.contains(dependency)) {
+      always.insert(dependency);
+    }
+    else if (dependency->get_feature() & KERNEL_FEATURE_NODE_RAYTRACE) {
+      for (ShaderInput *in : dependency->inputs) {
+        if (in->link != nullptr) {
+          find_dependencies(always, state->nodes_done, in);
+        }
+      }
+      always.insert(dependency);
+    }
+  }
+  if (!always.empty()) {
+    generate_svm_nodes(always, state);
+  }
+
+  ShaderNodeSet skippable;
+  for (ShaderNode *dependency : remaining) {
+    if (!always.contains(dependency)) {
+      skippable.insert(dependency);
+    }
+  }
+  if (skippable.empty()) {
+    return true;
+  }
+
+  const int is_shadow_offset = fork_stack_find_free_float();
+  if (is_shadow_offset == -1) {
+    generate_svm_nodes(skippable, state);
+    return true;
+  }
+
+  LOG_INFO << "Fork: shadow rays skip " << skippable.size() << " node(s) of " << node->name
+           << " in shader " << current_shader->name;
+
+  add_node(nullptr,
+           NODE_LIGHT_PATH,
+           SVMNodeLightPath{
+               .path_type = NODE_LP_shadow,
+               .out_offset = (SVMStackOffset)is_shadow_offset,
+           });
+
+  /* Shadow rays jump over the nodes, to the zero block. */
+  const int jump_if_shadow_start = current_svm_nodes.size();
+  add_node(
+      nullptr, NODE_JUMP_IF_ONE, SVMNodeJumpIfOne{0, (SVMStackOffset)is_shadow_offset});
+
+  generate_svm_nodes(skippable, state);
+
+  /* Other rays jump over the zero block. */
+  const int jump_if_not_shadow_start = current_svm_nodes.size();
+  add_node(
+      nullptr, NODE_JUMP_IF_ZERO, SVMNodeJumpIfZero{0, (SVMStackOffset)is_shadow_offset});
+
+  const int jump_if_one_size = 1 + sizeof(SVMNodeJumpIfOne) / sizeof(int);
+  current_svm_nodes[jump_if_shadow_start + 1] = current_svm_nodes.size() -
+                                                (jump_if_shadow_start + jump_if_one_size);
+
+  /* Zero block: outputs of the skipped nodes that are still read later. An output whose stack
+   * space is shared with an output of a node that did run (a pass-through node, see
+   * #stack_link) is left alone: it holds that node's value, which may still be needed. */
+  for (ShaderNode *skipped : skippable) {
+    for (const ShaderOutput *output : skipped->outputs) {
+      if (output->stack_offset == SVM_STACK_INVALID) {
+        continue;
+      }
+      const int base_size = stack_size(output->type());
+      if (base_size != 1 && base_size != 3) {
+        continue;
+      }
+      bool shared_with_executed_node = false;
+      for (ShaderNode *other : current_graph->nodes) {
+        if (skippable.contains(other)) {
+          continue;
+        }
+        for (const ShaderOutput *other_output : other->outputs) {
+          if (other_output->stack_offset == output->stack_offset) {
+            shared_with_executed_node = true;
+            break;
+          }
+        }
+        if (shared_with_executed_node) {
+          break;
+        }
+      }
+      if (shared_with_executed_node) {
+        continue;
+      }
+      /* The value and, for a node with derivatives, its two derivatives. */
+      const int total_size = stack_size(output);
+      for (int offset = 0; offset < total_size; offset += base_size) {
+        if (base_size == 3) {
+          add_value_node(nullptr, zero_float3(), output->stack_offset + offset);
+        }
+        else {
+          add_value_node(nullptr, 0.0f, output->stack_offset + offset);
+        }
+      }
+    }
+  }
+
+  const int jump_if_zero_size = 1 + sizeof(SVMNodeJumpIfZero) / sizeof(int);
+  current_svm_nodes[jump_if_not_shadow_start + 1] = current_svm_nodes.size() -
+                                                    (jump_if_not_shadow_start +
+                                                     jump_if_zero_size);
+
+  active_stack.users[is_shadow_offset]--;
+
+  return true;
+}
+
 void SVMCompiler::generate_closure_node(ShaderNode *node, CompilerState *state)
 {
   /* Skip generating closure that are not supported or needed for a particular
@@ -765,11 +1096,13 @@ void SVMCompiler::generate_closure_node(ShaderNode *node, CompilerState *state)
   }
 
   /* execute dependencies for closure */
-  for (ShaderInput *in : node->inputs) {
-    if (in->link != nullptr) {
-      ShaderNodeSet dependencies;
-      find_dependencies(dependencies, state->nodes_done, in);
-      generate_svm_nodes(dependencies, state);
+  if (!fork_generate_closure_dependencies(node, state)) {
+    for (ShaderInput *in : node->inputs) {
+      if (in->link != nullptr) {
+        ShaderNodeSet dependencies;
+        find_dependencies(dependencies, state->nodes_done, in);
+        generate_svm_nodes(dependencies, state);
+      }
     }
   }
 

@@ -1,7 +1,7 @@
 # Hair cards in Cycles: why they render slowly, and a first change
 
 Status on 2026-12-09: measured (work done by a second session, reviewed), code read, one change
-written as a patch. **The patch has not been compiled or run.**
+written, built and measured: identical image, about 3% faster on the test scene (see the end).
 
 ## What was measured
 
@@ -110,14 +110,50 @@ Why the transparency cannot change:
 - Other rays run the same nodes as before, plus one Light Path node and two jumps.
 - If the shader's stack has no free slot for the flag, the material is compiled as in stock.
 
-## What is not known
+## H1 built and measured (2026-12-09)
 
-- **Whether it compiles.** Written against the 5.3.1 source by reading; not built.
-- **The gain.** It removes texture lookups and node work from step 2, not the traversal of
-  steps 1 and 3. An upper bound from the OptiX rows is about 16 s of 55 s on CUDA; the real
-  number may be well below that. On OptiX the share is larger.
-- Whether image and time are as predicted. To check after a build: CPU render with the switch
-  on and off must be identical value by value (the existing `test_gpu_render.py compare`), on
-  a test material with alpha-mapped cards, a Principled with transmission, a texture shared
-  between Base Color and Alpha, a Bevel node, and a normal map; then the hair scene on the
-  GPU with the switch on and off (needs the user's go-ahead).
+Built with Clang; it compiled as written. Two things were added after the first test: a log
+line (`--log cycles --log-level info` prints "Fork: shadow rays skip N node(s) of <node> in
+shader <name>"), and materials in which no node can be transparent are left exactly as in
+stock, because a shadow ray never runs their shader.
+
+**Image, CPU** (`fork/tests/test_shadow_skip.py`, eight stacks of layered cards, one material
+per case; 480 x 320):
+
+| Comparison | Values that differ (of 614,400) |
+|---|---|
+| Switch on against off, 64 samples | 0 |
+| Switch on against off, 256 samples | 0 |
+| Switch on against the Clang build of unmodified 5.3.1, 64 samples | 0 |
+| `test_gpu_render.py` scene, switch on against off | 0 |
+
+The log shows the change active in six of the test's materials (1 to 5 nodes each) and absent
+with the switch off; the transmission and thin-wall materials and the opaque ones are not
+touched, as intended. `run_checks.sh` (all comparison checks): OK.
+
+The first version of the test scene proved nothing: its textures were set in memory only and
+rendered black, so every card was invisible. It was fixed (textures saved and loaded) and the
+picture looked at before the results above were taken.
+
+**Time, GPU** (the hair scene of the measurement above, CUDA, 512 samples, same camera and
+lighting; sampling time in seconds, runs alternated):
+
+| Run | Switch on | Switch off |
+|---|---|---|
+| 1 | (223.2, discarded: slow from the first sample on, cause not found) | 53.4 |
+| 2 | 52.5 | 55.8 |
+| 3 | 54.2 | 55.4 |
+| 4 | 53.1 | |
+| **Mean** | **53.2** | **54.9** |
+
+**About 3% (1.7 s), and the ranges almost touch** (slowest "on" 54.2, fastest "off" 53.4). The
+change is active in all four hair materials (4 to 5 nodes of the Principled BSDF each). The
+rendered pictures differ between on and off exactly as two runs of the same setting differ on
+the GPU (about 1% of the 8-bit values, by at most 0.006). The scene file is unchanged.
+
+**Reading.** Shading the cards is not where the time goes; walking the ray through the card
+layers again and again is (steps 1 and 3 above). H1 is correct and harmless but nearly
+worthless on this scene with CUDA. The lever is in the kernel: H2, or a different way of
+walking shadow rays through many transparent layers.
+
+Not measured: OptiX (where shading is a larger share), other scenes, the rendered viewport.
