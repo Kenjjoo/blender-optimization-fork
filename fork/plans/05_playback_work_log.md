@@ -1270,7 +1270,7 @@ later renders of the same scene take about half a second.
 
 ## Entry 26: first measurement on a tester's scene
 
-On 2026-12-09 a tester ran `fork/tools/compare_fork_on_off.bat` on one of their own files with
+On 2026-12-08 a tester ran `fork/tools/compare_fork_on_off.bat` on one of their own files with
 FLOW Engine 0.1.0. The two reports are from the same build, file, window layout and add-ons;
 only `BLENDER_FORK_DISABLE` differs.
 

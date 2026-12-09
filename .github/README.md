@@ -44,7 +44,7 @@ mode. Left: unmodified Blender 5.3.1 built with Clang (one run). Right: mean of 
 | Result (every vertex and hair strand) | – | identical |
 
 **A tester's scene**, measured on their machine with FLOW Engine 0.1.0, changes off and on, on
-2026-12-09 ([entry 26](../fork/plans/05_playback_work_log.md#entry-26-first-measurement-on-a-testers-scene)):
+2026-12-08 ([entry 26](../fork/plans/05_playback_work_log.md#entry-26-first-measurement-on-a-testers-scene)):
 a character with 6,500 drivers and 6,600 shape keys in a scene of 1,650 objects, most of it
 not moving during playback.
 
