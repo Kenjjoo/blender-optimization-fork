@@ -60,6 +60,33 @@ if persistent in ("on", "off"):
 if samples and scene.render.engine == 'CYCLES':
     scene.cycles.samples = samples
 
+# Textures that moved since the file was saved: BENCH_RENDER_REMAP="<old folder>|<new folder>;..."
+# For a missing image whose path starts with an old folder, the new folders given for it are
+# tried in order and the first existing file is used. In memory only; the file is never saved.
+remap = [entry.split("|", 1) for entry in os.environ.get("BENCH_RENDER_REMAP", "").split(";") if "|" in entry]
+if remap:
+    found = still_missing = 0
+    for image in bpy.data.images:
+        if image.source not in {'FILE', 'SEQUENCE', 'TILED'} or image.packed_file:
+            continue
+        path = os.path.normpath(bpy.path.abspath(image.filepath, library=image.library))
+        if os.path.exists(path):
+            continue
+        for old, new in remap:
+            old = os.path.normpath(old)
+            if path.lower().startswith(old.lower() + os.sep):
+                candidate = os.path.normpath(new) + path[len(old):]
+                if os.path.exists(candidate):
+                    try:
+                        image.filepath = candidate
+                    except (AttributeError, RuntimeError):
+                        continue  # linked image: its path cannot be changed here
+                    found += 1
+                    break
+        else:
+            still_missing += 1
+    print("BENCH_RENDER textures redirected: %d, still missing: %d" % (found, still_missing), flush=True)
+
 # File Output nodes in the compositor write to their own folders. Send them to the image folder
 # too (in memory only, the file is never saved), so that nothing is written next to the scene.
 redirected = []
