@@ -1,42 +1,102 @@
-# Build setup (Windows)
+# Building FLOW Engine (Windows)
 
-Goal of the first round: build **stock Blender 5.3** from this repository without changes. That proves
-the toolchain works and gives the baseline build every fork change is compared against.
+Releases are built with **Clang** (`clang-cl` from Visual Studio), the same compiler official
+Blender uses for Windows. With it, Cycles CPU images of the fork match the official download
+exactly (work log entry 27). A build with Microsoft's compiler also works, but its Cycles
+images differ from official ones in their noise pattern (entry 25).
+
+Folder names below are relative to the folder that holds the checkout (`blender\`).
 
 ## 1. Tools (once)
 
 | Tool | Notes |
 |---|---|
-| **Visual Studio 2022 or 2026** (Community is fine) | With the **Desktop development with C++** workload. |
-| **Git for Windows** | With **Git LFS**, added to PATH. |
-| **CMake** | Either installed separately and on PATH, or the copy bundled with Visual Studio ("C++ CMake tools for Windows"). The scripts find the bundled one automatically. |
+| **Visual Studio 2022 or 2026** (Community is fine) | Workload **Desktop development with C++**, plus the components **C++ Clang tools for Windows** and **MSBuild support for LLVM (clang-cl) toolset**. |
+| **Git for Windows** | With **Git LFS**, added to PATH. Git Bash is also what `run_checks.sh` uses. |
+| **CMake** | Either installed and on PATH, or the copy bundled with Visual Studio ("C++ CMake tools for Windows"). The scripts find the bundled one. |
 
-**Disk:** about 60 GB free. The source path must not contain spaces.
+**Disk:** about 60 GB free for the source and libraries, plus about 11 GB per build folder. The
+source path must not contain spaces.
 
 **Optional speed-up:** add the source and build folders to the Windows Security exclusions.
 
-## 2. Get the source
+## 2. For Cycles on the GPU (once per Blender version)
+
+The build does not compile the Cycles GPU kernels; it copies the official ones. Without these
+two folders the build still works, but Cycles renders on the CPU only (test builds 1 and 2 had
+that problem, entry 24).
+
+| Folder | What to put there | Why |
+|---|---|---|
+| `builds\official_5.3.1` | The official Blender 5.3.1 Windows zip, unpacked | Its precompiled GPU kernels (`5.3\scripts\addons_core\cycles\lib`) are copied into every build. They must come from exactly the release the fork is merged with; after merging a newer 5.3.x, unpack that release and change `OFFICIAL` in `fork\scripts\fork_config.bat`. |
+| `sdk\optix-dev-9.0.0` | NVIDIA's OptiX headers, from github.com/NVIDIA/optix-dev, the version named in `build_files\buildbot\config\blender_version.cmake` (NVIDIA's license applies) | Needed at compile time for the OptiX device. Without them there is CUDA but no OptiX. |
+
+Still not in the build: Intel GPU rendering (oneAPI) and AMD hardware ray tracing (HIP-RT).
+
+## 3. Get the source
 
     git clone https://github.com/Kenjjoo/blender-optimization-fork.git blender
     cd blender
     git remote add upstream https://projects.blender.org/blender/blender.git
     git config core.longpaths true
 
-## 3. Run the scripts in `fork\scripts` in order
+## 4. Build
+
+The scripts are in `fork\scripts`. Run them from a Command Prompt.
 
 1. `01_check_tools.bat`: checks Git, Git LFS, CMake, Visual Studio, free space and the path.
 2. `02_get_libraries.bat`: downloads Blender's official prebuilt libraries with `make update`
    (many GB, can take an hour). Answer **y** when asked.
-3. `03_build.bat`: builds Blender into `..\build_windows_*`, saves the log to `..\build_log.txt`
-   and prints the first errors, if any.
-4. `04_run_build.bat`: shows the version the build reports and starts it.
+3. Build with Clang, from the checkout:
 
-Later: `05_sync_upstream.bat` merges new official 5.3.x commits into `perf`.
+   ```
+   fork\scripts\build_unattended.bat clang builddir ..\build_windows_x64_vc18_clang_Release
+   ```
 
-## Known gaps in the first build (expected)
+   It downloads the libraries if they are missing, builds, checks the log for errors, and
+   copies the GPU kernels into the build. Progress goes to `..\build_status.txt`, the compiler
+   output to `..\build_log_<build folder name>.txt` (UTF-16). A first build takes about 15
+   minutes on 32 threads; later builds only recompile what changed.
+4. To start the build: `set FORK_BUILD_DIR=<full path of the build folder>`, then
+   `fork\scripts\04_run_build.bat` from the same prompt. Without `FORK_BUILD_DIR` it starts the
+   Microsoft-compiler build, if there is one.
 
-- **Cycles GPU rendering (CUDA/OptiX) is probably missing.** Those kernels need NVIDIA's CUDA Toolkit
-  and OptiX SDK at build time. They get added in a separate step once the basic build works.
-- **The build shares settings and add-ons with an installed official 5.3**, because it reports the
-  same version and reads the same user folder. Good for add-on parity; a portable config is the
-  alternative if they should be kept apart.
+`build_unattended.bat` arguments:
+
+| Argument | Meaning |
+|---|---|
+| (none) | Microsoft's compiler, Blender's default build folder (`..\build_windows_x64_vc18_Release`) |
+| `clang` | Build with Clang. Needs `builddir`, so the two compilers never share a folder. |
+| `builddir <path>` | The build folder. The GPU kernels are copied into it after the build. A relative path is taken from the current folder. |
+| `source <path>` | Build another checkout with these scripts, for example a git worktree of unmodified Blender for the stock reference. Its `lib\windows_x64` must exist already; a directory junction to this checkout's works. |
+
+`03_build.bat` is the older interactive build with Microsoft's compiler. It does not copy the
+GPU kernels, so its build renders Cycles on the CPU only. It is not used for releases.
+
+## 5. The stock reference
+
+The checks compare the fork with unmodified Blender built the same way. The current reference
+is 5.3.1 (`6dba84d904e`) built with Clang, from a second git worktree:
+
+    git worktree add --detach ..\blender_stock_5.3.1 6dba84d904e
+    fork\scripts\build_unattended.bat clang builddir ..\build_stock_5.3.1_clang source ..\blender_stock_5.3.1
+
+Before the second command, link the worktree's `lib\windows_x64` to this checkout's (a
+directory junction). `git status` in the worktree then warns about the library submodule; the
+build is not affected.
+
+## 6. Checks
+
+`fork\tests\run_checks.sh`, see [tests/README.md](tests/README.md).
+
+## 7. Updating to a new official 5.3.x
+
+`05_sync_upstream.bat` fast-forwards `blender-v5.3-release` and merges it into `perf`. Then run
+`02_get_libraries.bat` (the libraries may have changed), unpack the matching official release
+(step 2), build, and run the checks.
+
+## Settings shared with official Blender
+
+The build reports the official version and reads the same user folder, so it shares
+preferences, add-ons and extensions with an installed official 5.3. To keep it apart, create an
+empty folder named `portable` next to `blender.exe` before the first start.

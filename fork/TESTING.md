@@ -5,14 +5,16 @@ It is not made or supported by the Blender Foundation. Please do not report prob
 blender.org; report them [here](https://github.com/Kenjjoo/blender-optimization-fork/issues).
 
 What it changes and the measured gains are on the [front page](../.github/README.md). To build
-it yourself (with Clang, as the releases are), see [Building](README.md#building).
+it yourself (with Clang, as the releases are), see [SETUP_GUIDE.md](SETUP_GUIDE.md).
 
 ## Before you start
 
 - **Use the latest version (0.1.1).** Test builds 1 and 2 rendered Cycles on the CPU only,
   whatever device was selected, and had four problems that are fixed since.
 - **Cycles GPU rendering:** NVIDIA cards with OptiX or CUDA, AMD cards with HIP (without
-  hardware ray tracing). Intel GPU rendering is not included; use official Blender for that.
+  hardware ray tracing). OptiX and CUDA are tested; HIP is included (the official kernels) but
+  has not been tried on an AMD card. Intel GPU rendering is not included; use official Blender
+  for that.
 - **Comparing with the official download:** from 0.1.1 on this fork is built with the same
   compiler as official Blender (Clang), so Cycles CPU renders match official ones exactly on
   the test scene; GPU renders differ in the last digits, as official GPU renders do between
@@ -48,7 +50,7 @@ blender.exe
 
 `all` gives stock Blender 5.3.1 behaviour. To switch off single changes, list their names
 separated by commas, for example `set BLENDER_FORK_DISABLE=subdiv_reuse_structure,orco_subsurf_cache`.
-The names are in the [options table](README.md).
+The names are in the [list of switches](README.md#switches).
 
 ## What is useful to report
 
@@ -71,7 +73,12 @@ and writes a text report. It changes nothing and saves nothing.
 2. Leave Blender alone for about 25 seconds while the animation plays.
 3. The report is saved in your home folder as `blender_perf_report_<version>.txt`.
 
-It works in official Blender too. The most useful set is three reports from the same file,
+Quicker way to get the two FLOW Engine reports: put [tools/compare_fork_on_off.bat](tools/compare_fork_on_off.bat)
+and `performance_report.py` next to `blender.exe` and drag your `.blend` file onto the batch
+file. Blender opens twice, plays the file with the changes on and then off, and closes by
+itself; both reports end up in your home folder.
+
+The script works in official Blender too. The most useful set is three reports from the same file,
 with the same window size and viewport shading: official Blender, this build, and this build
 started with `BLENDER_FORK_DISABLE=all`. The third shows whether a difference comes from this
 fork's changes or from the Blender version.
@@ -89,4 +96,5 @@ The gains depend on the scene. The changes so far help most with:
 - particle hair on a mesh with a Subdivision Surface modifier that runs on the CPU,
 - add-ons that re-apply their settings on every frame during playback.
 
-Scenes without these will play back like official Blender. Rendering is not changed yet.
+Scenes without these will play back like official Blender. Rendering is not changed in 0.1.1
+(a first Cycles change is in development, see the [roadmap](ROADMAP.md)).
