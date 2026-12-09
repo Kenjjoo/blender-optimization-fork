@@ -3,43 +3,52 @@
 The plan is a long series of small, measured, separable changes. It is not a rewrite.
 Every change must keep Blender's results identical, keep add-ons working, and have an off switch.
 
-**Measured** means numbers from the production test scene or a test. **Surveyed** means read
-from the source only; those items are measured first, and dropped if the measurement does not
-confirm them.
+**Measured** means numbers from a real scene or a test. **Surveyed** means read from the source
+only; those items are measured first, and dropped if the measurement does not confirm them.
 
-Details and numbers for everything done are in
-[plans/05_playback_work_log.md](plans/05_playback_work_log.md).
+Numbers are on the [front page](../.github/README.md); how each was measured is in the
+[work log](plans/05_playback_work_log.md). The switch names are in [README.md](README.md#switches).
+
+Updated 2026-12-09.
 
 ## Done
 
-| Area | Change |
-|---|---|
-| Deformation | Corrective Smooth on all cores |
-| Deformation | Shape keys mixed in one parallel pass |
-| Evaluation | Mesh custom properties no longer copied every frame |
-| Animation | Constant animation not recomputed |
-| Geometry Nodes | Node groups with drivers not re-run every frame |
-| Drivers | Bookkeeping limited to the drivers that need it |
-| Playback | Autosave waits for playback to stop |
-| Tooling | Off switch per change, frame timing log, critical-path report, identity tests |
-| Measurement | Playback cost of every installed add-on ([plans/06_addon_costs.md](plans/06_addon_costs.md)) |
-| Build | Built with Clang, as official Blender is, from 0.1.1 on: Cycles CPU images match official exactly (work log entry 27) |
+| Area | Change | Switch | Work log |
+|---|---|---|---|
+| Deformation | Corrective Smooth on all cores | `corrective_smooth_threaded` | 8 |
+| Deformation | Shape keys mixed in one parallel pass | `shape_keys_single_parallel_loop` | 9 |
+| Evaluation | Mesh custom properties no longer copied every frame | `eval_mesh_share_idprops` | 10 |
+| Animation | Constant animation not recomputed | `skip_constant_animation` | 4 |
+| Geometry Nodes | Node groups with drivers not re-run every frame | `nodes_animation_not_time_dependent` | 6 |
+| Drivers | Bookkeeping limited to the drivers that need it | `driver_unshare_only_shared` | 3 |
+| Playback | Autosave waits for playback to stop | `autosave_skip_playback` | 1 |
+| Playback | An add-on writing an unchanged value during playback no longer redraws every editor | `python_unchanged_write_no_redraw` | 21 |
+| Particle hair | Subdivision before hair runs once, not twice (Mask not covered) | `orco_subsurf_cache` | 15 |
+| Particle hair | Subdivision on the CPU recomputes vertices on several threads | `subdiv_threaded_refine` | 16 |
+| Particle hair | Systems in a row share the face conversion (small gain) | `particle_share_tessfaces` | 17 |
+| Particle hair | Subdivision on the CPU keeps its unchanged structure between updates | `subdiv_reuse_structure` | 18 |
+| Particle hair | The face conversion is kept between updates (small gain) | `particle_keep_tessfaces` | 20 |
+| Cycles | Shadow rays skip shader nodes that cannot change transparency: identical image, about 3% on one hair-card scene with CUDA. **Built and tested, not in a release yet** | `cycles_shadow_skip_unused_nodes` | 32 |
+| Build | Cycles on the GPU: official precompiled kernels and OptiX headers (0.1.0) | – | 25 |
+| Build | Built with Clang, as official Blender is (0.1.1): Cycles CPU images match official exactly | – | 27 |
+| Tooling | Off switch per change, frame timing log, critical-path report, identity tests, `run_checks.sh`, test runner that protects the user's temp folder and settings | – | 7, 12, 25, 30 |
+| Measurement | Playback cost of every installed add-on ([plans/06](plans/06_addon_costs.md)) | – | 14 |
+| Measurement | Cycles animation render on the GPU, stage by stage ([plans/07](plans/07_render_pipeline_study.md)) | – | 31 |
+| Measurement | Hair cards in Cycles: the cost is transparency, mostly shadow rays ([plans/09](plans/09_hair_cards_render_study.md)) | – | 29 |
 
-Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identical to stock.
+## Next
 
-## Next, before new features
-
-| Item | Why |
-|---|---|
-| Repeat the render measurement on the GPU ([plans/07_render_pipeline_study.md](plans/07_render_pipeline_study.md)) | The first run was on the CPU because the kernels were missing |
-| Find a scene that triggers the "last modifier" problem (work log entry 23) | The fix is in, but the current check does not trigger the problem even on test build 1 |
+| Item | Why | Basis |
+|---|---|---|
+| **Hair cards, H2: keep 6 shadow hits per round on the GPU instead of 4** ([plans/09](plans/09_hair_cards_render_study.md)) | Shadow rays through many transparent card layers are where the time goes; H2 cuts the rounds by a third. It is kernel code, so the fork must compile its own CUDA kernels for it: the CUDA 13.4.1 compiler (the version official 5.3 uses) is now on the build machine; a kernel build has not been tried | Measured cost, change not built |
+| Find a scene that triggers the "last modifier" problem (work log entries 23, 24) | The fix is in, but the window check cannot trigger the problem on any build | – |
 
 ## Queued
 
 | # | Item | Size | Basis |
 |---|---|---|---|
 | 1 | Geometry Nodes hair: six changes (below) | Small to large | Surveyed |
-| 2 | Particle hair: eight changes (below) | Small to medium | Surveyed |
+| 2 | Particle hair: six remaining changes (below) | Small to medium | Surveyed |
 
 ### Geometry Nodes hair
 
@@ -54,6 +63,8 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 
 ### Particle hair
 
+Five changes are done (above). Remaining:
+
 | Change | Size |
 |---|---|
 | Build the undeformed emitter copy only when needed | Small |
@@ -62,24 +73,37 @@ Production scene: 31.9 → 17.9 ms per frame, 16.0 → 23.2 fps, results identic
 | Cache vertex-group weight arrays between updates | Small |
 | Compute parent strands on all cores (needs a thread-safety check first) | Medium |
 | Positions-only redraw: keep UVs, colours and strand layout on the GPU | Medium |
-| Cache the undeformed second mesh so Subdivision runs once | **Done** (Mask not covered) |
-| Share the face conversion between systems in a row | **Done** (small gain) |
-| Keep the face conversion between updates | **Done** (small gain) |
-| Subdivision on the CPU: recompute vertices on several threads | **Done** |
-| Subdivision on the CPU: keep the unchanged structure between updates | **Done** |
 
-Real hair model, one pose update: 88.5 → about 27.5 ms so far; viewport playback 9.9 → 28.2 fps (before entry 20). Work log entries 15 to 20 have
-the step by step timings; the remaining small items above are each around 1 ms or less there.
+The first four are each around 1 ms or less on the real hair model (work log entries 16 and
+17), so no measurable gain is expected there.
 
 ## Later
+
+### Rendering (Cycles)
+
+Measured on the GPU on 2026-12-09 ([plans/07](plans/07_render_pipeline_study.md)): at the
+production scene's own 350 samples, sampling is 93% of a frame. Persistent Data (a Blender
+setting) already saves 4.1 s per frame. **The candidates outside sampling below are shelved for
+now**; the next render item is inside sampling (hair cards, H2, above).
+
+| Item | Size | Basis |
+|---|---|---|
+| R1: keep the GPU device, kernels and textures between frames without Persistent Data | Medium | Measured cost (2.35 s per frame) |
+| R6: save frames in the background | Medium | Measured cost (0.65 s per frame) |
+| R7: fewer copies when Cycles hands back the result | Small | Surveyed |
+| R2: mesh export in parallel inside one mesh | Medium | Measured cost (export 1.2 s per frame) |
+| R3: particle hair export in parallel | Medium | Surveyed (not in the measured scene) |
+| R4: motion blur, drop the discarded extra evaluation | Small to medium | Surveyed |
+| R5: only re-convert materials that changed | Medium | Surveyed |
+| R8 to R11: adaptive subdivision, OptiX rebuilds, volume preparation, EEVEE per-frame setup | Medium to large | Surveyed |
+
+Volumes: [plans/08](plans/08_volumetrics_study.md), read from the source only; nothing started.
 
 ### Playback and posing
 
 | Item | Size | Basis |
 |---|---|---|
-| Rig animation step runs on one core | Medium | Measured |
-| An add-on writing a property redraws every editor | **Done** for unchanged values during playback | Measured |
-| Hair cards: heavy hair-card hairstyles slow the viewport (transparency is a guess, not measured) | Unknown | Reported by the user, test file available |
+| Rig animation step runs on one core (3.4 ms per rig on the production scene) | Medium | Measured |
 | Reuse GPU buffers when only positions change | Large | Measured cost |
 | Posing a rig re-runs every driver on it | Large | Surveyed |
 | Skip steps whose inputs did not change | Large | Surveyed |
@@ -93,36 +117,23 @@ the step by step timings; the remaining small items above are each around 1 ms o
 | Property lookups per button on redraw | Small to medium | Surveyed |
 | Outliner rebuilds collapsed branches | Small to large | Surveyed |
 | Edit mode entry and exit with many shape keys | Small | Surveyed |
-| Autosave without the freeze | Medium | Planned |
+| Autosave without the freeze | Medium | Planned ([plans/01](plans/01_async_autosave.md)) |
 | Texture upload on one thread | Small to medium | Surveyed |
 | Other single-threaded modifiers (Mask, Data Transfer) | Small to medium | Surveyed |
 
-### Rendering pipeline
-
-No measurements yet. The first step is a timing breakdown of a real render. The pipeline, what
-is kept between frames and the candidates are described in
-[plans/07_render_pipeline_study.md](plans/07_render_pipeline_study.md).
-
-| Item | Size | Basis |
-|---|---|---|
-| Mesh and hair export to Cycles in parallel | Medium | Surveyed |
-| Keep the GPU device and textures between frames by default | Medium | Surveyed |
-| Only re-convert materials that changed | Medium | Surveyed |
-| Motion blur: drop the discarded extra evaluation | Small to medium | Surveyed |
-| Save frames in the background | Medium | Surveyed |
-| Adaptive subdivision and acceleration-structure rebuilds | Medium | Surveyed |
-| EEVEE per-frame setup | Large | Surveyed |
-
 ## Ongoing
 
-- Merge each official 5.3.x release.
+- Merge each official 5.3.x release (and unpack that release for its GPU kernels).
 - Add-on compatibility pass before any change that alters when add-on code runs.
 - Windows only so far.
 
 ## Tried and dropped
 
-| Item | Why |
-|---|---|
-| "Frame Dropping" skips frames needlessly | Measured: stock already behaves correctly |
-| Cache animation curve targets | Risk of stale pointers, which would crash |
-| Tie frame timing to the monitor | Measured: not what limits the test scene |
+| Item | Why | Work log |
+|---|---|---|
+| "Frame Dropping" skips frames needlessly | Measured: stock already behaves correctly | 2 |
+| Cache animation curve targets | Risk of stale pointers, which would crash | 5 |
+| Tie frame timing to the monitor | Measured: not what limits the test scene | 7 |
+| Run small hair systems without worker tasks | Child strands became about 10 times slower | 16 |
+| Subdivision on the GPU while hair follows it | Results would not match stock; little left to gain | 18 |
+| Fix a reported Cycles volume preparation stall | Not reproduced; no Cycles bug found | 28 |
