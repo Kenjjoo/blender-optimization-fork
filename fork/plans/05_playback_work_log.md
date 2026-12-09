@@ -1,15 +1,22 @@
-# Playback work log
+# Work log
 
-A running record of the playback changes: what was tried, how it was built, how it was tested,
-what the numbers were, and what was dropped and why. Newest entries at the bottom.
+A running record of the fork's work: what was tried, how it was built, how it was tested,
+what the numbers were, and what was dropped and why. Newest entries at the bottom; earlier
+entries are not rewritten, so an old entry can describe a state that later entries changed.
+The file name says "playback" because that is where the work started; it covers all of it.
 
 Conventions:
 
-- Every change has an option name. Start Blender with `BLENDER_FORK_DISABLE=<name>` (or `all`)
-  to get the stock code path. See `fork/README.md`.
-- "Stock" is the untouched build kept in `..\builds\stock_5.3.1_d76c863`.
-- Tests live in `fork/tests/`. Benchmarks and behaviour tests run in background mode
-  (`blender -b`, no window). Tests that need the event loop run with a minimized window.
+- Every change has a switch name. Start Blender with `BLENDER_FORK_DISABLE=<name>` (or `all`)
+  to get the stock code path. The names are listed in `fork/README.md`.
+- "Stock" is unmodified Blender built from the same commit with the same compiler. Up to entry
+  26 that is the Microsoft-compiler build kept in `..\builds\stock_5.3.1_d76c863`; from entry 27
+  on, the Clang build of 5.3.1 in `..\build_stock_5.3.1_clang`.
+- Builds: Microsoft's compiler up to entry 26 (and 0.1.0), Clang from entry 27 (0.1.1) on.
+- Tests live in `fork/tests/` (overview: `fork/tests/README.md`). Benchmarks and behaviour
+  tests run in background mode (`blender -b`, no window). Tests that need a window run on an
+  invisible desktop through `fork/tests/run_on_hidden_desktop.ps1` (entries 7, 30); the first
+  entries used a minimized window, which turned out not to draw.
 - Benchmarks use synthetic scenes. They show that a cost exists and that a change removes it.
   They do not predict the gain on a real character; that has to be measured on real scenes.
 
@@ -1322,3 +1329,128 @@ comparison checks OK, Cycles OptiX and CUDA renders OK. Cycles CPU image against
 20 s warm-up, 30 s play: evaluate 18.5 ms, draw 11.1 ms, 24.0 fps, no frames skipped. Its
 output has error messages from installed add-ons; started in the background, official 5.3.1,
 the MSVC build and 0.1.1 print the same eight error lines, so they do not come from this build.
+
+## Entry 28: a reported Cycles volume preparation stall: not a Cycles bug (2026-12-07 and 08)
+
+The report: in Blender 5.3.0, Cycles spent seconds to many minutes in "Evaluating density" and
+"Building octree" before the first sample, on one core, with no progress shown, when a volume
+shader's density was a fine procedural pattern (a foam shader).
+
+Checked on the stock 5.3.1 build, CPU, background mode (by hand, no script in `fork/tests`):
+
+| Scene | Preparation |
+|---|---|
+| Bare cube, fine on/off Voronoi density, several scales and densities | about 0.5 s each |
+| The heavy foam shader on a plain closed mesh, two settings | about 2.6 s each |
+
+Logs from the session that reported it (Blender 5.3.0, the original mesh) show the octree built
+in 3.2 to 3.4 s in every case, including the finest setting.
+
+From the code (`intern/cycles/bvh/octree.cpp`, `kernel/bake/bake.h`): the shader is evaluated
+on a fixed 128 x 128 x 128 grid with 16 samples per cell, in parallel. The cost depends on the
+shader, not on how fine the pattern is (see [08_volumetrics_study.md](08_volumetrics_study.md)).
+
+The stalled runs had been started at below-normal priority while a fork build used every core.
+CPU starvation is the likely explanation; it was not proven. On 2026-12-08 the reporting
+session agreed there is no Cycles bug; its GPU run prepared four foam volumes in 0.38 s in
+total. Nothing was changed in the fork. What remains real in Blender: a fixed cost per volume
+object (about 3 s on the CPU with this heavy shader), and no progress or cancel inside the step
+(candidate V6 in the volumetrics study).
+
+Lesson: an all-core build on the test machine slows other measurements running at the same
+time. Builds and timing runs are not run together.
+
+## Entry 29: hair cards in Cycles: measured (2026-12-08 and 09)
+
+A user-supplied character whose hair is 7 rendered card meshes (about 215,000 vertices), every
+hair material with a texture-driven alpha and a Transparent BSDF, renders slowly in Cycles, in
+the rendered viewport and in final renders. Measured with the 0.1.1 build, final render,
+1920 x 1080, 512 samples, CUDA, a camera and an HDRI added in memory (the file has no camera and
+is dark). The file was opened read-only and never saved.
+
+- The hair is 84% of the sampling time; about 97% of that is transparency; most of it is shadow
+  rays through the card layers (hair casting no shadows: -61%).
+- OptiX renders it 2.7 times faster than CUDA with the same picture.
+- The fork's switches change nothing here (`BLENDER_FORK_DISABLE=all`: same image, time within
+  3%).
+- The rendered viewport cannot be timed on the invisible desktop: Cycles there renders one
+  sample per window redraw, about 0.85 s apart, so the run measures the redraw rate. A
+  background render with the viewport's settings was used instead.
+
+Variants, numbers and the code reading: [09_hair_cards_render_study.md](09_hair_cards_render_study.md).
+Tool: `fork/tests/hair_cards_probe.py` (`inspect`, `settings`, `render` modes).
+
+## Entry 30: windowed test runs no longer write to the user's temp folder or settings
+
+Two incidents, both from Blender windows started for tests:
+
+- 2026-12-07: quitting Blender writes `quit.blend` ("Recover Last Session") to the temp folder;
+  test runs replaced the user's own. `run_on_hidden_desktop.ps1` now gives every run a private
+  `TEMP` and `TMP`. Confirmed in the hair cards runs (entry 29): `quit.blend` went to the
+  private folder.
+- 2026-12-09: three windowed runs rewrote the user's `userpref.blend` on quit and added the test
+  file to their recent files. A Blender with a window saves the preferences on exit when
+  anything marked them changed; an add-on at startup is enough (probably what happened here).
+
+Fix (commit `ebb3840f287`): for every run, `run_on_hidden_desktop.ps1` copies the user's Blender
+`config` folder (preferences, recent files, bookmarks) to its private folder and points
+`BLENDER_USER_CONFIG` at the copy. The run starts from the user's current preferences and
+add-ons, and whatever Blender writes on exit goes to the copy. Not done for a portable Blender
+or when the caller sets `BLENDER_USER_CONFIG`. Checked with a background run that forced a
+preferences save: the real folder was unchanged. Background (`-b`) runs never save preferences
+by themselves.
+
+Rule since then: a Blender window for a test is only ever started through this script.
+
+## Entry 31: Cycles animation render measured on the GPU (2026-12-09)
+
+The CPU-only measurement of entry 24 repeated on the GPU with the Clang build: production
+scene, CUDA (the device the preferences select), frames 168 to 170, 64 samples, one frame at
+the file's own 350 samples, Persistent Data off and on, the fork's changes on and off. 55
+textures the render uses could not be found (the scene's texture folders had moved), so
+texture loading and sampling are somewhat low.
+
+- At 350 samples, sampling is 93% of the frame (100.4 s of which 93.3 s sampling).
+- Persistent Data saves 4.1 s per frame (17.5% at 64 samples), mostly preparation.
+- The fork's existing changes save 0.1 s per frame, all in export.
+- Cycles' `--cycles-print-stats` report is printed before the upload and is not usable for
+  this; the split comes from the time stamps of the log's progress lines.
+
+Decision: the render candidates outside sampling (R1 to R11) are shelved for now.
+
+Full tables and the candidates: [07_render_pipeline_study.md](07_render_pipeline_study.md).
+Tool changes: `bench_render.py` (commits `74dabc8aea7`, `eb7dea56fe2`, `5c444f5f4dd`: frame
+range from the middle, File Output nodes redirected, moved textures redirected in memory with
+`BENCH_RENDER_REMAP`) and `analyze_render_log.py` (`54de7aec2b3`: split by time stamps, save
+time from Blender's own "Saving:" line).
+
+## Entry 32: Cycles shadow rays skip shader nodes that cannot change transparency (`cycles_shadow_skip_unused_nodes`)
+
+The first change inside Cycles, from the hair cards study (candidate H1). Commit
+`edc6ab1f207`, built with Clang on 2026-12-09. **Not in a release yet.**
+
+On a shadow ray Cycles needs only how much light a surface lets through, but runs the whole
+surface shader. The change compiles each material so that shadow rays jump over the nodes that
+only feed the look of a surface (colour, normal, roughness) and can never change its
+transparency. It is host-side (`intern/cycles/scene/svm.cpp`) and uses only node types the
+kernels already have, so the official precompiled GPU kernels run it. Materials with nothing
+transparent, and Principled BSDFs with transmission, are left exactly as in stock. With
+`--log cycles --log-level info` a line per material says how many nodes are skipped.
+
+| Check | Result |
+|---|---|
+| `test_shadow_skip.py`, CPU, switch on against off, 64 and 256 samples | 0 of 614,400 values differ |
+| The same, switch on against the Clang build of unmodified 5.3.1 | 0 differ |
+| `test_gpu_render.py` scene, switch on against off, CPU | 0 differ |
+| `run_checks.sh`, all comparison checks | OK |
+
+The first version of the test scene rendered its textures black, so it proved nothing; it was
+fixed and the picture looked at before these results were taken.
+
+Time, the hair scene of entry 29, CUDA, 512 samples, sampling time, runs alternated: 53.2 s on
+against 54.9 s off (means of three runs; one more "on" run of 223.2 s was slow from the first
+sample on and discarded, cause not found). About 3%, and the ranges almost touch. Correct and
+harmless, but small: the time goes into walking shadow rays through the card layers again and
+again, which is kernel code. The next candidate, H2 (6 shadow hits per round instead of 4),
+needs the fork to compile its own CUDA kernels. Details:
+[09_hair_cards_render_study.md](09_hair_cards_render_study.md).
