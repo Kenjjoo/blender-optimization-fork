@@ -1,5 +1,7 @@
 # Plan 01: autosave without the freeze
 
+> **What became of this (2026-12-09): not implemented.** Only the small related change was made: autosave waits until playback stops (`autosave_skip_playback`, work log entry 1). Autosave without the freeze is still on [../ROADMAP.md](../ROADMAP.md) under Later; step A (measuring) was never done.
+
 Status: **plan only, nothing implemented or measured on 5.3.**
 Based on reading `blender-v5.3-release` at `d76c863a8a2`. Line numbers refer to that commit.
 

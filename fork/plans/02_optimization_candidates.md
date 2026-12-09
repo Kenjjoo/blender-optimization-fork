@@ -1,5 +1,7 @@
 # Optimization candidates in stock 5.3
 
+> **What became of this (2026-12-09): historical list.** Done from it: B1 (`corrective_smooth_threaded`), B4 (`driver_unshare_only_shared`), B12 (`orco_subsurf_cache`) and part of B7 (`particle_share_tessfaces`, `particle_keep_tessfaces`). Section C is replaced by [07_render_pipeline_study.md](07_render_pipeline_study.md). Open items are on [../ROADMAP.md](../ROADMAP.md).
+
 Status: **source reading only. Nothing is measured, nothing is implemented.**
 Based on `blender-v5.3-release` at `d76c863a8a2`. Three source surveys were run (drivers and
 scene updates; modifiers, morphs and hair; render pipeline) and their top claims were

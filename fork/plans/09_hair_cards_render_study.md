@@ -1,7 +1,9 @@
 # Hair cards in Cycles: why they render slowly, and a first change
 
-Status on 2026-12-09: measured (work done by a second session, reviewed), code read, one change
-written, built and measured: identical image, about 3% faster on the test scene (see the end).
+Status on 2026-12-09: measured (work log entry 29), code read, one change (H1) built and
+measured: identical image, about 3% faster on the test scene (see the end; work log entry 32).
+H1 is commit `edc6ab1f207`, switch `cycles_shadow_skip_unused_nodes`, **not in a release yet**.
+Next: H2.
 
 ## What was measured
 
@@ -52,8 +54,9 @@ step 1 and 3 in CUDA's own traversal.
 
 The build ships the Cycles GPU kernels of the official release (work log entry 25). Steps 1
 to 3 are kernel code. Changing them means compiling the CUDA and OptiX kernels in the fork's
-build, which needs the NVIDIA CUDA toolkit (a download of several GB, the user's decision)
-and a much longer build. What can be changed without that is everything on the host side,
+build, which needs NVIDIA's CUDA compiler and a much longer build. (The compiler is now on the
+build machine: CUDA 13.4.1, the version official Blender 5.3 is built with. A release would also need CUDA 12.9.1 and every card
+architecture; not tried.) What can be changed without that is everything on the host side,
 including the **program** the kernel's shader interpreter runs, because Cycles compiles each
 material to that program on the CPU (`intern/cycles/scene/svm.cpp`).
 
@@ -66,13 +69,13 @@ material to that program on the CPU (`intern/cycles/scene/svm.cpp`).
 | H3 | Bake mesh transparency like curves do | kernel and host | No: a per-vertex bake cannot hold a texture's detail | Yes |
 | H4 | Skip the look-only nodes also for camera and bounce rays where alpha is 0 | host | Only when nothing else in the material uses those values; the test materials add a Translucent BSDF that is not masked by alpha, so no gain there | No |
 
-H1 is written. H2 is the next step if the user agrees to the CUDA toolkit. H3 and H4 are
-not planned.
+H1 is done (below). H2 is the next step; the CUDA 13.4.1 compiler it needs is now on the
+build machine, and a kernel build has not been tried yet. H3 and H4 are not planned.
 
 ## H1: what the patch does
 
-`CYCLES_SHADOW_SKIP.patch` in the session folder (not applied to the checkout). Switch name:
-`cycles_shadow_skip_unused_nodes`.
+Commit `edc6ab1f207` on `perf` (written first as a separate patch, then applied, built and
+tested). Switch name: `cycles_shadow_skip_unused_nodes`.
 
 For the closures whose effect on a shadow ray is known, the compiler puts the nodes that only
 feed the *other* inputs behind a jump that shadow rays take:

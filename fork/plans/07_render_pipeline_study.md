@@ -9,6 +9,10 @@ below. In short: on the production scene, Persistent Data saves 4.1 s per frame.
 sampling, the largest stages are preparation (mostly texture loading), then compositor and
 saving, then export. The fork's existing changes give 0.1 s per frame in rendering.
 
+**Decision (2026-12-09): the candidates R1 to R11 are shelved for now.** At the file's 350
+samples, sampling is 93% of the frame. The next render work is inside sampling: hair cards,
+[09_hair_cards_render_study.md](09_hair_cards_render_study.md).
+
 This replaces section C of [02_optimization_candidates.md](02_optimization_candidates.md) as
 the starting point for render work; the candidates there were checked again and are carried
 over below.

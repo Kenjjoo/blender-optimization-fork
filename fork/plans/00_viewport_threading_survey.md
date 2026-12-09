@@ -1,5 +1,7 @@
 # Survey: does the 5.3 viewport use multiple CPU cores?
 
+> **What became of this (2026-12-09): historical.** The profiling it asks for was done on the production scene (work log entries 7 and 13); that, not this survey, chose the changes. Current state: [../ROADMAP.md](../ROADMAP.md).
+
 Status: **source reading only, nothing profiled.** Based on `blender-v5.3-release` at
 `d76c863a8a2`. Paths are relative to `source/blender/`.
 

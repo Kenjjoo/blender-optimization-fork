@@ -1,5 +1,7 @@
 # Cost of installed add-ons during playback
 
+> **What became of this (2026-12-09): historical measurement** (Microsoft-compiler build, all fork changes on). Later, `python_unchanged_write_no_redraw` (work log entry 21) removed most of Photographer's drawing cost with the add-on left enabled, so the table no longer describes the current build.
+
 Status: **measured** on the production test scene, 2026-12-05. See
 [../TEST_SYSTEM.md](../TEST_SYSTEM.md) for the machine and method.
 

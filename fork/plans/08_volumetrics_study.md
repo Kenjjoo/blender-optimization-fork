@@ -1,8 +1,9 @@
 # Volumetrics study (Cycles and EEVEE)
 
-Read from the source of the fork at official 5.3.1, on 2026-12-08. **Research only.** The only
-measured figures are the volume preparation times from 2026-12-07 (work log entry on the
-foam shader): 0.5 s per object with a simple shader, about 3 s with a heavy one.
+Read from the source of the fork at official 5.3.1, on 2026-12-08. **Research only; nothing
+started.** The only measured figures are the volume preparation times from 2026-12-07 (work
+log entry 28): about 0.5 s per object with a simple shader, about 2.6 to 3.4 s with a heavy
+foam shader, on the CPU.
 
 ## Cycles
 

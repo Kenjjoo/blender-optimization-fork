@@ -1,5 +1,7 @@
 # Playback survey: why 24 fps is not stable
 
+> **What became of this (2026-12-09): historical.** Done: P1 variant b (`skip_constant_animation`, work log entry 4), P4 (`nodes_animation_not_time_dependent`, entry 6), T8 (`autosave_skip_playback`, entry 1), the redraw part of P3 (`python_unchanged_write_no_redraw`, entry 21). Dropped: T2 (entry 2), P2 (entry 5). T1 was measured and is not what limits the test scene (entry 7). Open items are on [../ROADMAP.md](../ROADMAP.md).
+
 Status: **source reading only. Nothing is measured, nothing is implemented.**
 Based on `blender-v5.3-release` at `d76c863a8a2`. Two source surveys (playback loop and
 timing; per-frame evaluation). Paths are relative to `source/blender/` unless they start with

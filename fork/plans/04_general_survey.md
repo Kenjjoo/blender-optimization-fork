@@ -1,5 +1,7 @@
 # General survey: lag outside evaluation, playback and rendering
 
+> **What became of this (2026-12-09): nothing started.** No item here has been measured or implemented. The items are on [../ROADMAP.md](../ROADMAP.md) under "Interaction outside playback".
+
 Status: **source reading only. Nothing is measured, nothing is implemented.**
 Based on `blender-v5.3-release` at `d76c863a8a2`. Covers undo, UI redraw, edit mode, library
 overrides, file open/save and textures on heavy character scenes. Paths are relative to
