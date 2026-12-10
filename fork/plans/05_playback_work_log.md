@@ -1454,3 +1454,37 @@ harmless, but small: the time goes into walking shadow rays through the card lay
 again, which is kernel code. The next candidate, H2 (6 shadow hits per round instead of 4),
 needs the fork to compile its own CUDA kernels. Details:
 [09_hair_cards_render_study.md](09_hair_cards_render_study.md).
+
+## Entry 33: three existing Cycles settings measured on the hair card scene (2026-12-10)
+
+No code. Three switches that stock Cycles already has, tried on the hair scene of entry 29
+before any kernel work: Clang fork build (with the shadow skip of entry 32 on), CUDA, RTX 5070
+Ti, 512 samples, 1920 x 1080, background, sampling time from Cycles' log, runs alternated with
+baseline runs. Baseline: 12 runs, 53.5 to 54.1 s (one at 58.6 s, the machine was slower for
+that pair), spread 0.64 s.
+
+| Setting | Sampling time | Baseline beside it | Result |
+|---|---|---|---|
+| `CYCLES_CONCURRENT_STATES_FACTOR=0.5` (half the path states) | 56.4 s | 53.9 s | 4.7% slower |
+| `CYCLES_CONCURRENT_STATES_FACTOR=2` (1.2 GB of states) | 53.2 s | 53.8 s | no measurable change |
+| `CYCLES_CONCURRENT_STATES_FACTOR=4` (2.4 GB of states) | 53.7 s | 53.9 s | no measurable change |
+| Spatial splits on (`cycles.debug_use_spatial_splits`) | 55.0 s | 55.3 s | no measurable change; preparation 0.36 s longer |
+| **`CYCLES_CUDA_ADAPTIVE_COMPILE=1`** (kernel compiled for this scene) | **41.2 s** | 54.9 s | **25% faster** (23.5 to 26.6% in three pairs) |
+
+The scene-specific kernel is the finding. Cycles compiles it with `nvcc` from the kernel
+sources shipped in the build, leaving out what the scene does not use: here volumes, curves,
+point clouds, motion blur, the shadow catcher, AO, MNEE, light and shadow linking, baking and
+light passes. Compiled with CUDA 13.4.1 for `sm_120` in 159 s (once per feature set; Cycles
+logs that only CUDA 10.1 to 12 are officially supported by this path, and it worked). Needs
+`CUDA_BIN_PATH` and Microsoft's compiler on the PATH. The runs used a redirected
+`BLENDER_USER_RESOURCES`, so the kernel went to the work folder and not to the user's Blender
+folder, where Cycles puts it by default.
+
+Images (960 px, 8 bit): the same mean to six digits in every configuration. Two runs with the
+same kernel differ in 18,000 to 21,000 of 2,073,600 values; scene-specific against precompiled
+kernel in about 29,800, largest difference 0.0035. So not the same as run-to-run noise, but
+small; not looked into, no full-size float comparison made.
+
+Not known: which of the left-out features gives the gain, whether other scenes gain, and what
+the precompiled kernel's register use is. What it means for the fork: compiling its own
+kernels is worth more than the 6-hits change (H2) alone, and both need the same thing.

@@ -3,7 +3,9 @@
 Status on 2026-12-09: measured (work log entry 29), code read, one change (H1) built and
 measured: identical image, about 3% faster on the test scene (see the end; work log entry 32).
 H1 is commit `edc6ab1f207`, switch `cycles_shadow_skip_unused_nodes`, **not in a release yet**.
-Next: H2.
+On 2026-12-10 a kernel compiled for this scene alone (a stock Cycles switch) rendered it 25%
+faster; path-state count and spatial splits changed nothing (work log entry 33). Next: the
+fork compiling its own CUDA kernels, for that and for H2.
 
 ## What was measured
 
