@@ -31,8 +31,8 @@
 #    the preferences select, so it uses the GPU if that is set):
 #      blender -b <file.blend> --log "render,cycles" --log-level info \
 #          --python fork/tests/hair_cards_probe.py -- render <result.txt> <image_dir> <variant> \
-#          <samples|file> <backend: file|OPTIX|CUDA> [name part] [hdri.exr] --cycles-print-stats \
-#          > render_log.txt 2>&1
+#          <samples|file> <backend: file|OPTIX|CUDA> [name part] [hdri.exr] [keep_exr] \
+#          --cycles-print-stats > render_log.txt 2>&1
 #      python fork/tests/analyze_render_log.py render_log.txt
 #    samples: a number gives that many samples with adaptive sampling and the time limit off,
 #             so every variant does the same work; "file" keeps the file's own sampling,
@@ -42,6 +42,7 @@
 #             window's redraw rate, not Cycles).
 #    Without a scene camera, one is placed in memory 3/4 from the front, framed on the hair.
 #    hdri: an image that replaces the scene's world (in memory) to light the test.
+#    keep_exr: also keep the full-size render as a 32-bit float EXR (<image_dir>/<name>_full.exr).
 #
 # 5. viewport (needs a window): time until the Cycles Rendered viewport logs that it is done.
 #    On the invisible desktop of run_on_hidden_desktop.ps1 this measured the window's redraw
@@ -539,7 +540,7 @@ def render():
         c.time_limit = 0.0
 
     camera_text = "scene camera " + scene.camera.name if scene.camera else place_camera(scene, hair)
-    hdri = args[7] if len(args) > 7 and not args[7].startswith("--") else ""
+    hdri = args[7] if len(args) > 7 and not args[7].startswith("--") and args[7] != "keep_exr" else ""
     if hdri:
         camera_text += "\n" + use_hdri(scene, hdri)
 
@@ -586,6 +587,18 @@ def render():
     print("BENCH_RENDER frame %d done: whole %.2f s, until render done %.2f s, save %.2f s" % (
         scene.frame_current, whole, whole, 0.0), flush=True)
     out.append("render call %.2f s" % whole)
+
+    # "keep_exr" anywhere after the backend: also keep the full-size render as a 32-bit float
+    # EXR (scene-linear, no view transform) in the image folder, for value-by-value comparison
+    # with test_gpu_render.py compare.
+    if "keep_exr" in args[6:]:
+        settings = scene.render.image_settings
+        settings.file_format = 'OPEN_EXR'
+        settings.color_depth = '32'
+        settings.exr_codec = 'ZIP'
+        exr = os.path.join(image_dir, tag + "_full.exr")
+        bpy.data.images["Render Result"].save_render(exr)
+        out.append("full-size EXR " + exr)
 
     # A small picture to show that the variant did what it says.
     full = os.path.join(image_dir, tag + "_full.png")
