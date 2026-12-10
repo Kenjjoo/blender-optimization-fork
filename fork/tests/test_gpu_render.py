@@ -163,13 +163,17 @@ def compare():
     differing = 0
     largest = 0.0
     total = 0.0
+    total_difference = 0.0
     for va, vb in zip(pa, pb):
         total += va
         if va != vb:
             differing += 1
             largest = max(largest, abs(va - vb))
-    print("GPU_COMPARE values=%d differing=%d largest_difference=%g mean_value=%g" % (
-        len(pa), differing, largest, total / max(1, len(pa))))
+            total_difference += abs(va - vb)
+    print("GPU_COMPARE values=%d differing=%d largest_difference=%g mean_value=%g "
+          "mean_difference=%g" % (
+              len(pa), differing, largest, total / max(1, len(pa)),
+              total_difference / max(1, len(pa))))
 
 
 if mode == "render":
