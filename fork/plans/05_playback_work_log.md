@@ -1488,3 +1488,43 @@ small; not looked into, no full-size float comparison made.
 Not known: which of the left-out features gives the gain, whether other scenes gain, and what
 the precompiled kernel's register use is. What it means for the fork: compiling its own
 kernels is worth more than the 6-hits change (H2) alone, and both need the same thing.
+
+## Entry 34: the scene-specific kernel's gain is curve hair support (2026-12-10)
+
+No change to Blender. Follow-up to entry 33, same scene, build and method. Kernels were
+compiled locally with chosen feature sets through `CYCLES_CUDA_EXTRA_CFLAGS`
+(`-U__KERNEL_FEATURES__`, optionally followed by `-D__KERNEL_FEATURES__=<mask>`; only ever
+bits added to the scene's own mask). Sampling time, runs alternated:
+
+| Kernel | Sampling | Against scene-specific |
+|---|---|---|
+| Official precompiled | 53.4 s | +12.1 s |
+| All features, compiled locally (327 s compile) | 53.1 s | +11.8 s |
+| Scene-specific (entry 33) | 41.3 s | – |
+| Scene-specific + volumes | 39.1 s | no measurable change |
+| Scene-specific + **curve hair** | 51.4 s | **+11.3 s (28%)** |
+| Scene-specific + object motion | 41.1 s | +1.0 s (2.6%) |
+| Scene-specific + light and shadow linking | 41.0 s | no measurable change |
+
+- The gain is from leaving features out, not from compiling locally: the local kernel with
+  everything is as slow as the official one.
+- Curve hair and object motion together (12.4 s) explain the whole gap (11.8 s) within the
+  0.64 s spread. The scene has neither: its hair is mesh cards, and motion blur is off.
+- `ptxas` register counts: with curve hair, `integrator_intersect_closest` goes from 88 to
+  133 registers and `integrator_intersect_shadow` from 93 to 149; the shading kernels are at
+  the limit of 168 in every variant. Whether the registers are the cause is not proven.
+- MNEE, shadow catcher, AO and point clouds were not tested (nothing left to explain).
+
+Image, full-size 32-bit float (`hair_cards_probe.py` option `keep_exr`, commit `8c409c5ec7b`;
+`test_gpu_render.py compare` prints the mean difference, commit `150cf108327`): the mean image
+value is the same to six digits in every variant. Two runs of one kernel differ by a mean of
+0.6e-6 to 0.9e-6 (largest 0.025). Kernels **without** curve hair differ from the precompiled
+one by 1.9e-6 to 2.3e-6 (largest 0.038), all of it on the skin; the kernel **with** curve hair
+added back is within the run-to-run spread of the precompiled one (0.7e-6). So the feature
+that costs the time is also the one whose removal changes the picture slightly. Why skin
+changes in a scene without curves is not known (not read in the source yet).
+
+What it means: a CUDA kernel variant without curve hair, chosen when the scene has none, is
+worth about 21% of sampling time on this scene, far more than anything else found for hair
+cards. It is not pixel-identical to the official kernel, so it belongs behind a switch, and
+the skin difference has to be understood first. Not known: other scenes.
