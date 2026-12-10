@@ -4,8 +4,9 @@ Status on 2026-12-09: measured (work log entry 29), code read, one change (H1) b
 measured: identical image, about 3% faster on the test scene (see the end; work log entry 32).
 H1 is commit `edc6ab1f207`, switch `cycles_shadow_skip_unused_nodes`, **not in a release yet**.
 On 2026-12-10 a kernel compiled for this scene alone (a stock Cycles switch) rendered it 25%
-faster; path-state count and spatial splits changed nothing (work log entry 33). Next: the
-fork compiling its own CUDA kernels, for that and for H2.
+faster; the gain is the curve traversal being compiled out (work log entries 33, 34). Next: the
+fork compiling its own CUDA kernels, then H7 (a kernel variant without the curve traversal,
+see the end) and H2.
 
 ## What was measured
 
@@ -162,3 +163,63 @@ worthless on this scene with CUDA. The lever is in the kernel: H2, or a differen
 walking shadow rays through many transparent layers.
 
 Not measured: OptiX (where shading is a larger share), other scenes, the rendered viewport.
+
+## Why curve support costs a scene without curves (read from source, 2026-12-10)
+
+Measured (work log entries 33, 34): a CUDA kernel compiled without curve hair samples the
+hair card scene in 41 s instead of 53 s. The scene has no curves. What follows is source
+reading; nothing in this section was measured.
+
+**The curve code is not run.** `kernel/bvh/bvh.h` builds each traversal several times from one
+template (`bvh_intersect`, `bvh_intersect_hair`, `_motion`, `_hair_motion`, and the same four
+for `bvh_intersect_shadow_all`) and picks one per ray from `kernel_data.bvh.have_curves` and
+`have_motion`. A scene without curves already runs the variant with axis-aligned node tests
+only and no `curve_intersect`.
+
+**But all variants are compiled into the same kernel function.** `ptxas` gives one register
+count per kernel, the largest any path needs: `integrator_intersect_closest` 88 registers
+without the curve variants, 133 with them, 153 with everything; `integrator_intersect_shadow`
+93, 149, 153 (entry 34). Cycles asks CUDA for the block size per kernel
+(`cuOccupancyMaxPotentialBlockSize`, `device/cuda/kernel.cpp`), and a multiprocessor has
+65,536 registers, so about 740 threads fit at 88 registers and about 440 at 149. Fewer rays in
+flight per multiprocessor for the two kernels this scene spends its time in. This is the
+likely cause; it is not proven (code size and cache use change too).
+
+**Leaving out all of `__HAIR__`, as the scene-specific compile does, is not safe to ship.**
+Outside the traversal, `__HAIR__` also removes shading code that meshes use:
+`kernel/svm/closure.h` builds the Hair BSDF (reflection and transmission) and the Principled
+Hair BSDF only under `#ifdef __HAIR__`, although the code handles a mesh (`bsdf->T =
+normalize(sd->dPdv)` when the primitive is not a curve). Cycles asks for the hair feature only
+when the scene has curve geometry (`scene/scene.cpp`), so with
+`CYCLES_CUDA_ADAPTIVE_COMPILE` a hair shader on a **mesh**, which is what hair cards often
+use, gets no closure at all and renders black. Read from source, not tried. The test scene's
+cards use Principled and Transparent BSDFs, which is why its picture stayed right.
+
+**The small difference on skin** (entry 34) has no logic behind it that the source shows: for
+a mesh-only scene every other `__HAIR__` block is a branch that is not taken or gives the same
+value (`light/sample.h`, `geom/primitive.h`, `geom/shader_data.h`, `bvh/util.h`). The kernels
+are compiled with `--use_fast_math`, so removing code can change the order of float
+operations in the shading kernels, and subsurface scattering turns last-bit changes into
+different random walks. That is a guess; it fits "skin only, same mean".
+
+### H7: a kernel variant without the curve traversal
+
+What to build, instead of the whole-feature removal:
+
+- A second CUDA kernel that differs from the full one in one thing: `bvh.h` does not
+  instantiate the `_hair` (and, in a third variant or the same one, `_motion`) traversals.
+  Shading code, including the hair shaders, stays complete.
+- The host loads it when the scene has no curve geometry (and no motion), which it already
+  knows (`have_curves`, `have_motion`); otherwise the full kernel, as now.
+- The traversal a curve-less scene runs is the same source as today, so the result should be
+  as close to the full kernel as two builds of the same code are. Whether the picture is then
+  inside the run-to-run spread (the whole-feature kernel was 2.5 times outside it) has to be
+  measured. Behind a switch either way.
+- Expected gain on the test scene: up to the 11 to 12 s measured for the whole features, if
+  the register count is the cause. Not known until built.
+- Needs the fork to compile and ship its own CUDA kernels (as H2 does): two variants times the
+  GPU architectures the official build covers, and CUDA 12.9.1 beside 13.4.1 for a release.
+  OptiX is not affected: its traversal is the hardware's.
+
+Order of work: build the fork's own kernels and show the full one matches the official one in
+time and picture; then H7; then H2 on top.
