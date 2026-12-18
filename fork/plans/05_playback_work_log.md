@@ -1577,3 +1577,36 @@ RTX 5070 Ti): first device search with DLSS built in 1.18 s, official 5.3.1 1.17
 Not done: the viewport with DLSS (does it denoise, does it look like official's), startup timed in
 a window again, a GPU final render against 0.1.1. These need the GPU. Not for public releases
 until the licence questions in plan 10 are answered.
+
+**With the GPU, same day** (invisible desktop, the user's settings copied for each run,
+original unchanged afterwards):
+
+Start to the first drawn 3D view, the developer's own preferences and add-ons (OpenGL), method as
+on 2026-12-17 (a startup script records the first draw of the 3D view). Four runs each, the first
+dropped (every program was slower on its first run, files not yet in memory):
+
+| Build | Runs 2–4 | Mean |
+|---|---|---|
+| Working build with DLSS, `cycles_dlss_lazy_check` on | 3.10, 3.10, 3.09 s | **3.10 s** |
+| Same build, switch off | 4.31, 4.28, 4.44 s | 4.34 s |
+| Official 5.3.1 | 4.13, 4.12, 4.25 s | 4.17 s |
+| Release 0.1.1 (no DLSS) | 3.11, 3.10, 3.17 s | 3.13 s |
+
+So the switch brings back what DLSS costs at startup: the build with DLSS starts as fast as
+0.1.1 without it. The 0.2 s between the switch-off build and official is not explained.
+
+DLSS viewport (factory settings, default cube plus a sphere and a floor, Rendered view, preview
+denoiser DLSS, CUDA, screenshot of the 3D view after 12 s). In the Cycles log, all three DLSS runs
+(switch on, switch off, official) enable the same DLSS input passes and start NGX the same way.
+Compared outside the splash screen, which covers part of the view (mean difference per pixel,
+0–255, and share of pixels differing by more than 8):
+
+| Pair | Mean | > 8 |
+|---|---|---|
+| Switch on against official | 0.07 | 0.00% |
+| Switch off against official | 0.04 | 0.00% |
+| Switch on against switch off | 0.07 | 0.00% |
+| OpenImageDenoise (fork) against official DLSS | 0.45 | 0.43% |
+
+DLSS in FLOW Engine gives official's picture; OpenImageDenoise differs visibly more, so DLSS was
+really used. Not done: a GPU final render against 0.1.1 (final renders do not use DLSS).

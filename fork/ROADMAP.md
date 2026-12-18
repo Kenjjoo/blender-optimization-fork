@@ -29,7 +29,7 @@ Updated 2026-12-09.
 | Particle hair | Subdivision on the CPU keeps its unchanged structure between updates | `subdiv_reuse_structure` | 18 |
 | Particle hair | The face conversion is kept between updates (small gain) | `particle_keep_tessfaces` | 20 |
 | Cycles | Shadow rays skip shader nodes that cannot change transparency: identical image, about 3% on one hair-card scene with CUDA. **Built and tested, not in a release yet** | `cycles_shadow_skip_unused_nodes` | 32 |
-| Cycles | DLSS viewport denoiser, as in official, without official's 1.15 s check at startup: asked when DLSS is first used. **Built and tested in the background; viewport with DLSS not tried yet; not for public releases until the licence questions are answered** ([plans/10](plans/10_dlss_and_startup.md)) | `cycles_dlss_lazy_check` | 35 |
+| Cycles | DLSS viewport denoiser, as in official, without official's 1.15 s check at startup: asked when DLSS is first used. Start to first drawn view 4.34 → 3.10 s (official 4.17 s); the DLSS viewport matches official's. **Built and tested, not for public releases until the licence questions are answered** ([plans/10](plans/10_dlss_and_startup.md)) | `cycles_dlss_lazy_check` | 35 |
 | Build | Cycles on the GPU: official precompiled kernels and OptiX headers (0.1.0) | – | 25 |
 | Build | Built with Clang, as official Blender is (0.1.1): Cycles CPU images match official exactly | – | 27 |
 | Tooling | Off switch per change, frame timing log, critical-path report, identity tests, `run_checks.sh`, test runner that protects the user's temp folder and settings | – | 7, 12, 25, 30 |

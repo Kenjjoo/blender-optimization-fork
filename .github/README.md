@@ -12,9 +12,11 @@ Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
 > [!NOTE]
 > **Early stage.** Windows only so far, measured on one machine and a few production scenes.
 > Cycles renders on the GPU from version 0.1.0 on (NVIDIA OptiX and CUDA tested; AMD HIP
-> included, not tested); test builds 1 and 2 rendered on the CPU only. Intel GPU rendering and the
-> NVIDIA DLSS viewport denoiser are not included. From 0.1.1 on it is built with Clang, like the official download, and Cycles
-> CPU renders of the test scene match official Blender 5.3.1 exactly.
+> included, not tested); test builds 1 and 2 rendered on the CPU only. Intel GPU rendering is
+> not included. Releases up to 0.1.1 also lack NVIDIA's DLSS viewport denoiser: it is built
+> and tested, but stays out of releases until NVIDIA's licence terms are checked. From 0.1.1 on
+> it is built with Clang, like the official download, and Cycles CPU renders of the test scene
+> match official Blender 5.3.1 exactly.
 > Not affiliated with or endorsed by the Blender Foundation.
 
 Results
@@ -101,11 +103,12 @@ Viewport playback of that character after the Subdivision changes, before the la
 | **Driver bookkeeping** only touches the drivers that need it | 1.67 ms | 0.66 ms |
 | **Autosave** waits until playback stops | pause during playback | no pause |
 
-**Not in a release yet** (built and tested after 0.1.1, entry 32):
+**Not in a release yet** (built and tested after 0.1.1, entries 32 and 35):
 
 | Change | Before | After |
 |---|---|---|
 | **Cycles shadow rays** skip shader nodes that cannot change transparency. One hair-card scene, CUDA, 512 samples, sampling time, mean of three runs | 54.9 s | 53.2 s |
+| **DLSS support check** waits until DLSS is used, instead of costing about a second at every start. Start to first drawn 3D view in a window, the developer's preferences and add-ons, NVIDIA RTX 5070 Ti, mean of three runs; "Before" is the same build with this change off (official 5.3.1: 4.17 s) | 4.34 s | 3.10 s |
 
 Every change is tested against official Blender built the same way and can be switched off.
 The full list with names is in [fork/README.md](../fork/README.md#switches).
@@ -116,8 +119,9 @@ What it does not change
 - **Add-ons keep working.** Same Python API, same version number, same bundled libraries.
 - **Files stay compatible.** Same `.blend` format, in both directions.
 - **Results stay the same.** Changes must give bit-for-bit the output of official Blender.
-  One known exception, which scripts are not supposed to rely on, is described in the
-  [list of switches](../fork/README.md#switches) (`eval_mesh_share_idprops`).
+  Two known exceptions, which scripts are not supposed to rely on, are described in the
+  [list of switches](../fork/README.md#switches) (`eval_mesh_share_idprops`, and
+  `cycles_dlss_lazy_check`, not in a release yet).
 
 Switching changes off
 ---------------------
