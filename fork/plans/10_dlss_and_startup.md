@@ -87,9 +87,20 @@ the fork uses already have them.
 
 ## Open questions
 
-- **Licence.** Cycles uses the SDK headers only to compile; the DLSS code itself comes with the
-  NVIDIA driver, like OptiX. Official Blender ships it, but the SDK licence has to be read before
-  a public FLOW Engine release includes it.
+- **Licence** ("NVIDIA RTX SDKs License", v. 2024-03-14, read 2026-12-18 from SDK tag
+  v310.9.16). Building it for the developer's own use is covered. For a public release, four
+  points need an answer first; this is a reading, not legal advice:
+  - 4.e forbids using the SDK so that it becomes subject to an open source licence; Blender is
+    GPL. Official Blender ships it (the commit is NVIDIA's own), but how that applies to a fork
+    is not known.
+  - Supplement 4: NVIDIA must be notified before a *commercial* release. Whether a free release
+    counts is not known.
+  - Supplement 7.1(b): applications that incorporate the SDK must name its use and show NVIDIA's
+    marks on the splash screen and in the About box.
+  - The SDK headers may not be published as source: they stay in `sdk\`, never in this
+    repository.
+- Until these are answered, public releases stay without DLSS; the code change can still be
+  made, since a build without the headers simply has no DLSS, as today.
 - **Application ID.** Cycles identifies itself to the driver with the ID NVIDIA gave Blender
   (`NGX_APPLICATION_ID` in `denoiser_dlss.cpp`). Whether a fork may use it unchanged is not known.
   It does not matter for a build only the developer uses; it does for a public release.
