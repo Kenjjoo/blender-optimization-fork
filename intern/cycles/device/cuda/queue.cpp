@@ -106,7 +106,9 @@ bool CUDADeviceQueue::enqueue(DeviceKernel kernel,
   }
 
   /* Compute kernel launch parameters. */
-  const CUDADeviceKernel &cuda_kernel = cuda_device_->kernels.get(kernel);
+  /* Fork (cycles_cuda_no_curve_kernel): the variant without curve traversal while the scene has
+   * no curves, see #CUDADevice::active_kernels. */
+  const CUDADeviceKernel &cuda_kernel = cuda_device_->active_kernels().get(kernel);
 
   int num_threads_per_block = cuda_kernel.num_threads_per_block;
   int shared_mem_bytes = 0;

@@ -53,4 +53,13 @@ inline bool fork_dlss_lazy_check_enabled()
   return enabled;
 }
 
+/* Fork option `cycles_cuda_no_curve_kernel`: CUDA renders of scenes without curves use a kernel
+ * compiled without the curve traversal, when the build ships one for the card. See
+ * `kernel/bvh/bvh.h` and `CUDADevice::fork_load_kernel_no_curves`. */
+inline bool fork_cuda_no_curve_kernel_enabled()
+{
+  static const bool enabled = fork_option_enabled("cycles_cuda_no_curve_kernel");
+  return enabled;
+}
+
 CCL_NAMESPACE_END

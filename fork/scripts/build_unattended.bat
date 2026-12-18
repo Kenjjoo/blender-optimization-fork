@@ -131,6 +131,9 @@ goto kernels_done
 robocopy "%OFFICIAL%\%KERNELS%" "%BIN%%KERNELS%" /E /NFL /NDL /NJH /NJS /NP >nul
 copy /y "%OFFICIAL%\copyright.txt" "%BIN%copyright.txt" >nul
 echo [%date% %time%] GPU kernels copied from %OFFICIAL% to %BIN% >> "%STATUS%"
+if not exist "%FORK_KERNELS%\kernel_fork_*.cubin.zst" goto kernels_done
+copy /y "%FORK_KERNELS%\kernel_fork_*.cubin.zst" "%BIN%%KERNELS%\" >nul
+echo [%date% %time%] fork GPU kernels copied from %FORK_KERNELS% >> "%STATUS%"
 :kernels_done
 
 echo [%date% %time%] BUILD OK: %EXE% >> "%STATUS%"

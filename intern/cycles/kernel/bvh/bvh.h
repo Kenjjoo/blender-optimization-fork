@@ -55,6 +55,17 @@ static constexpr sycl::specialization_id<RTCFeatureFlags> oneapi_embree_features
 
 CCL_NAMESPACE_BEGIN
 
+/* Fork (cycles_cuda_no_curve_kernel): the closest-hit and transparent-shadow traversals are
+ * compiled once with and once without curve primitives, and the variant is picked per ray from
+ * `kernel_data.bvh.have_curves`. Both variants end up in the same kernel function, which then
+ * needs the registers of the larger one. Defining `__KERNEL_FORK_NO_CURVE_TRAVERSAL__` leaves the
+ * curve variants out; the fork compiles a second CUDA kernel that way and the host uses it only
+ * while the scene has no curves (`device/cuda/device_impl.cpp`). Everything else, the hair
+ * shaders included, is unchanged. Without the define this is the same code as stock. */
+#if defined(__HAIR__) && !defined(__KERNEL_FORK_NO_CURVE_TRAVERSAL__)
+#  define __BVH_CURVE_TRAVERSAL__
+#endif
+
 /* --------------------------------------------------------------------
  * Transparent shadow BVH traversal, recording multiple intersections.
  */
@@ -66,7 +77,7 @@ CCL_NAMESPACE_BEGIN
 #    define BVH_FUNCTION_FEATURES BVH_POINTCLOUD
 #    include "kernel/bvh/shadow_all.h"
 
-#    if defined(__HAIR__)
+#    if defined(__BVH_CURVE_TRAVERSAL__)
 #      define BVH_FUNCTION_NAME bvh_intersect_shadow_all_hair
 #      define BVH_FUNCTION_FEATURES BVH_HAIR | BVH_POINTCLOUD
 #      include "kernel/bvh/shadow_all.h"
@@ -78,7 +89,7 @@ CCL_NAMESPACE_BEGIN
 #      include "kernel/bvh/shadow_all.h"
 #    endif
 
-#    if defined(__HAIR__) && defined(__OBJECT_MOTION__)
+#    if defined(__BVH_CURVE_TRAVERSAL__) && defined(__OBJECT_MOTION__)
 #      define BVH_FUNCTION_NAME bvh_intersect_shadow_all_hair_motion
 #      define BVH_FUNCTION_FEATURES BVH_HAIR | BVH_MOTION | BVH_POINTCLOUD
 #      include "kernel/bvh/shadow_all.h"
@@ -91,23 +102,23 @@ ccl_device_inline void scene_intersect_shadow_all_bvh2(
 {
 #    ifdef __OBJECT_MOTION__
   if (kernel_data.bvh.have_motion) {
-#      ifdef __HAIR__
+#      ifdef __BVH_CURVE_TRAVERSAL__
     if (kernel_data.bvh.have_curves) {
       bvh_intersect_shadow_all_hair_motion(kg, ray, payload);
       return;
     }
-#      endif /* __HAIR__ */
+#      endif /* __BVH_CURVE_TRAVERSAL__ */
     bvh_intersect_shadow_all_motion(kg, ray, payload);
     return;
   }
 #    endif /* __OBJECT_MOTION__ */
 
-#    ifdef __HAIR__
+#    ifdef __BVH_CURVE_TRAVERSAL__
   if (kernel_data.bvh.have_curves) {
     bvh_intersect_shadow_all_hair(kg, ray, payload);
     return;
   }
-#    endif /* __HAIR__ */
+#    endif /* __BVH_CURVE_TRAVERSAL__ */
   bvh_intersect_shadow_all(kg, ray, payload);
 }
 #  endif /* __BVH2__ */
@@ -204,7 +215,7 @@ ccl_device_intersect void scene_intersect_shadow_all(KernelGlobals kg,
 #  define BVH_FUNCTION_FEATURES BVH_POINTCLOUD
 #  include "kernel/bvh/traversal.h"
 
-#  if defined(__HAIR__)
+#  if defined(__BVH_CURVE_TRAVERSAL__)
 #    define BVH_FUNCTION_NAME bvh_intersect_hair
 #    define BVH_FUNCTION_FEATURES BVH_HAIR | BVH_POINTCLOUD
 #    include "kernel/bvh/traversal.h"
@@ -216,7 +227,7 @@ ccl_device_intersect void scene_intersect_shadow_all(KernelGlobals kg,
 #    include "kernel/bvh/traversal.h"
 #  endif
 
-#  if defined(__HAIR__) && defined(__OBJECT_MOTION__)
+#  if defined(__BVH_CURVE_TRAVERSAL__) && defined(__OBJECT_MOTION__)
 #    define BVH_FUNCTION_NAME bvh_intersect_hair_motion
 #    define BVH_FUNCTION_FEATURES BVH_HAIR | BVH_MOTION | BVH_POINTCLOUD
 #    include "kernel/bvh/traversal.h"
@@ -244,21 +255,21 @@ ccl_device_intersect bool scene_intersect(KernelGlobals kg,
   {
 #  ifdef __OBJECT_MOTION__
     if (kernel_data.bvh.have_motion) {
-#    ifdef __HAIR__
+#    ifdef __BVH_CURVE_TRAVERSAL__
       if (kernel_data.bvh.have_curves) {
         return bvh_intersect_hair_motion(kg, ray, isect, visibility);
       }
-#    endif /* __HAIR__ */
+#    endif /* __BVH_CURVE_TRAVERSAL__ */
 
       return bvh_intersect_motion(kg, ray, isect, visibility);
     }
 #  endif /* __OBJECT_MOTION__ */
 
-#  ifdef __HAIR__
+#  ifdef __BVH_CURVE_TRAVERSAL__
     if (kernel_data.bvh.have_curves) {
       return bvh_intersect_hair(kg, ray, isect, visibility);
     }
-#  endif /* __HAIR__ */
+#  endif /* __BVH_CURVE_TRAVERSAL__ */
 
     return bvh_intersect(kg, ray, isect, visibility);
   }

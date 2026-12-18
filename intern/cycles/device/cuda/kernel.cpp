@@ -11,8 +11,11 @@ CCL_NAMESPACE_BEGIN
 
 void CUDADeviceKernels::load(CUDADevice *device)
 {
-  CUmodule cuModule = device->cuModule;
+  load(device, device->cuModule);
+}
 
+void CUDADeviceKernels::load(CUDADevice *device, CUmodule cuModule)
+{
   for (int i = 0; i < (int)DEVICE_KERNEL_NUM; i++) {
     CUDADeviceKernel &kernel = kernels_[i];
 

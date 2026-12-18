@@ -9,6 +9,8 @@
 #  include "device/cuda/util.h"
 #  include "device/device.h"
 
+#  include <atomic>
+
 #  ifdef WITH_CUDA_DYNLOAD
 #    include "cuew.h"
 #  else
@@ -37,6 +39,22 @@ class CUDADevice : public GPUDevice {
   int scene_max_shaders_ = 0;
 
   CUDADeviceKernels kernels;
+
+  /* Fork (cycles_cuda_no_curve_kernel): a second kernel compiled without the curve traversal
+   * (`__KERNEL_FORK_NO_CURVE_TRAVERSAL__` in `kernel/bvh/bvh.h`), loaded beside the regular one
+   * when the build has it for this card. Every launch parameter is written to both modules; the
+   * launches use it while the scene data says there are no curves. */
+  CUmodule cuModuleNoCurves = nullptr;
+  CUDADeviceKernels kernels_no_curves;
+  std::atomic<bool> use_kernels_no_curves = false;
+
+  /* The kernels to launch: the regular ones, or the variant above. */
+  const CUDADeviceKernels &active_kernels() const
+  {
+    return use_kernels_no_curves ? kernels_no_curves : kernels;
+  }
+
+  void fork_load_kernel_no_curves();
 
   static bool have_precompiled_kernels();
 

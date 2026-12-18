@@ -31,6 +31,7 @@ static const char *option_names[] = {
     "python_unchanged_write_no_redraw",
     "cycles_shadow_skip_unused_nodes",
     "cycles_dlss_lazy_check",
+    "cycles_cuda_no_curve_kernel",
 };
 
 const char *option_name(const Option option)

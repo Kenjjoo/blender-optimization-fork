@@ -62,6 +62,12 @@ enum class Option {
    * (`intern/cycles/util/fork_options.h`); listed here so the name is known.
    */
   CyclesDlssLazyCheck = 14,
+  /**
+   * Cycles: CUDA renders of scenes without curves use a kernel compiled without the curve
+   * traversal, when the build ships one for the card. Read by Cycles itself
+   * (`intern/cycles/util/fork_options.h`); listed here so the name is known.
+   */
+  CyclesCudaNoCurveKernel = 15,
 };
 
 /**

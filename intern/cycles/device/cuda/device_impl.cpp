@@ -17,6 +17,7 @@
 #  include "device/cuda/device_impl.h"
 
 #  include "util/debug.h"
+#  include "util/fork_options.h"
 #  include "util/log.h"
 #  include "util/md5.h"
 #  include "util/path.h"
@@ -147,6 +148,9 @@ CUDADevice::~CUDADevice()
   image_info.free();
   if (cuModule) {
     cuda_assert(cuModuleUnload(cuModule));
+  }
+  if (cuModuleNoCurves) {
+    cuda_assert(cuModuleUnload(cuModuleNoCurves));
   }
   cuda_assert(cuDevicePrimaryCtxRelease(cuDevice));
 }
@@ -479,9 +483,62 @@ bool CUDADevice::load_kernels(const uint64_t kernel_features)
   if (result == CUDA_SUCCESS) {
     kernels.load(this);
     reserve_local_memory(kernel_features);
+    fork_load_kernel_no_curves();
   }
 
   return (result == CUDA_SUCCESS);
+}
+
+/* Fork (cycles_cuda_no_curve_kernel), see `kernel/bvh/bvh.h`. A kernel built with the curve
+ * traversal leaves room for fewer threads per multiprocessor, also in scenes without curves.
+ * The build may ship `lib/kernel_fork_nocurves_sm_XY.cubin.zst` beside the regular kernel; if
+ * it has one for this card, load it as well. Only for plain CUDA with the precompiled kernels:
+ * not for OptiX (its traversal is the hardware's) or adaptive compilation (which compiles the
+ * scene's own features anyway). Without the file nothing changes. */
+void CUDADevice::fork_load_kernel_no_curves()
+{
+  if (!fork_cuda_no_curve_kernel_enabled() || info.type != DEVICE_CUDA ||
+      use_adaptive_compilation() || cuModuleNoCurves)
+  {
+    return;
+  }
+
+  int major, minor;
+  cuDeviceGetAttribute(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, cuDevId);
+  cuDeviceGetAttribute(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, cuDevId);
+  /* The same search as for the regular kernel: binaries within a major version are
+   * compatible. The regular kernel must have come from the same file name pattern, so that
+   * both are the same build. */
+  string cubin;
+  for (int cubin_minor = minor; cubin_minor >= 0; cubin_minor--) {
+    const string regular = path_get(
+        string_printf("lib/kernel_sm_%d%d.cubin.zst", major, cubin_minor));
+    const string variant = path_get(
+        string_printf("lib/kernel_fork_nocurves_sm_%d%d.cubin.zst", major, cubin_minor));
+    if (path_exists(regular)) {
+      if (path_exists(variant)) {
+        cubin = variant;
+      }
+      break;
+    }
+  }
+  if (cubin.empty()) {
+    LOG_INFO << "Fork: no CUDA kernel without curve traversal for this card.";
+    return;
+  }
+
+  CUDAContextScope scope(this);
+  string cubin_data;
+  if (!path_read_compressed_text(cubin, cubin_data) ||
+      cuModuleLoadData(&cuModuleNoCurves, cubin_data.c_str()) != CUDA_SUCCESS)
+  {
+    /* Not an error for the render: the regular kernel is loaded and works. */
+    LOG_WARNING << "Fork: failed to load " << cubin << ", using the regular kernel.";
+    cuModuleNoCurves = nullptr;
+    return;
+  }
+  kernels_no_curves.load(this, cuModuleNoCurves);
+  LOG_INFO << "Fork: loaded CUDA kernel without curve traversal " << cubin << ".";
 }
 
 void CUDADevice::reserve_local_memory(const uint64_t kernel_features)
@@ -754,16 +811,38 @@ void CUDADevice::const_copy_to(const char *name, void *host, const size_t size)
   cuda_assert(cuModuleGetGlobal(&mem, &bytes, cuModule, "kernel_params"));
   assert(bytes == sizeof(KernelParamsCUDA));
 
+  /* Fork (cycles_cuda_no_curve_kernel): the variant kernel has its own copy of the launch
+   * parameters; keep it the same as the regular one. */
+  CUdeviceptr mem_no_curves = 0;
+  if (cuModuleNoCurves) {
+    cuda_assert(cuModuleGetGlobal(&mem_no_curves, &bytes, cuModuleNoCurves, "kernel_params"));
+    assert(bytes == sizeof(KernelParamsCUDA));
+  }
+
   if (strcmp(name, "data") == 0) {
     /* We need this value for shared memory size when launching integrator_sort_bucket_pass
      * and integrator_sort_write_pass kernels. */
     scene_max_shaders_ = static_cast<const KernelData *>(host)->max_shaders;
+
+    /* Fork (cycles_cuda_no_curve_kernel): the variant has no curve traversal, so it may only
+     * run while the scene data the kernels read says there are no curves. */
+    const bool no_curves = cuModuleNoCurves &&
+                           !static_cast<const KernelData *>(host)->bvh.have_curves;
+    if (no_curves != use_kernels_no_curves) {
+      LOG_INFO << "Fork: launching the CUDA kernel " << (no_curves ? "without" : "with")
+               << " curve traversal.";
+    }
+    use_kernels_no_curves = no_curves;
   }
 
   /* Update data storage pointers in launch parameters. */
 #  define KERNEL_DATA_ARRAY(data_type, data_name) \
     if (strcmp(name, #data_name) == 0) { \
       cuda_assert(cuMemcpyHtoD(mem + offsetof(KernelParamsCUDA, data_name), host, size)); \
+      if (mem_no_curves) { \
+        cuda_assert( \
+            cuMemcpyHtoD(mem_no_curves + offsetof(KernelParamsCUDA, data_name), host, size)); \
+      } \
       return; \
     }
   KERNEL_DATA_ARRAY(KernelData, data)

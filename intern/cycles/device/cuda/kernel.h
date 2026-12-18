@@ -31,6 +31,8 @@ class CUDADeviceKernel {
 class CUDADeviceKernels {
  public:
   void load(CUDADevice *device);
+  /* Fork (cycles_cuda_no_curve_kernel): load the functions from another module of the device. */
+  void load(CUDADevice *device, CUmodule cuModule);
   const CUDADeviceKernel &get(DeviceKernel kernel) const;
   bool available(DeviceKernel kernel) const;
 
