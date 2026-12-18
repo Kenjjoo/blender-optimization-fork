@@ -1,6 +1,7 @@
 # 10 – DLSS denoising and the startup delay
 
-Status: plan, nothing built yet (2026-12-18).
+Status (2026-12-18): steps 1 to 3 and 5 done (work log entry 35); the viewport with DLSS
+(step 4), startup in a window (step 6) and the GPU part of step 7 need the GPU and are not done.
 
 ## What was found
 

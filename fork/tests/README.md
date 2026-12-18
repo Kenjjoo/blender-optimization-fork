@@ -54,6 +54,7 @@ card for more than drawing that window. Checks: run by `run_checks.sh`.
 | `test_python_unchanged_write.py` | `python_unchanged_write_no_redraw`: update calls, message bus, editor redraws | yes | no | no | 21 |
 | `test_autosave_playback.py` | `autosave_skip_playback`: no autosave during playback | yes | no | no | 1 |
 | `test_shadow_skip.py` | `cycles_shadow_skip_unused_nodes`: layered transparent cards, image on against off | no | only with a GPU device | no | 32 |
+| `test_dlss_lazy_check.py` | `cycles_dlss_lazy_check`: device search time and every DLSS answer, on against off (it starts the "off" Blender itself) | no | asks the driver about the card, no rendering | no | 35 |
 | `test_gpu_render.py` | Does Cycles render on the GPU with the precompiled kernels; `compare` compares two EXR images value by value | no | with OPTIX, CUDA or HIP | yes, with `gpu` | 25, 27 |
 
 ### Benchmarks and measurements

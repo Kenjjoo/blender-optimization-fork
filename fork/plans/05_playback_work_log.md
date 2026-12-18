@@ -1528,3 +1528,52 @@ What it means: a CUDA kernel variant without curve hair, chosen when the scene h
 worth about 21% of sampling time on this scene, far more than anything else found for hair
 cards. It is not pixel-identical to the official kernel, so it belongs behind a switch, and
 the skin difference has to be understood first. Not known: other scenes.
+
+## Entry 35: DLSS in the build, and its startup check left to the first use (`cycles_dlss_lazy_check`) (2026-12-18)
+
+Plan and background: [10_dlss_and_startup.md](10_dlss_and_startup.md). Official Blender is built
+with `WITH_DLSS=ON`; the fork's builds were not, so up to 0.1.1 FLOW Engine has no DLSS viewport
+denoiser. On 2026-12-17 that turned out to explain most of FLOW Engine's faster start.
+
+**Build** (commit `644c1bf1c91`): seven headers of NVIDIA's DLSS SDK, tag v310.9.16, in `sdk\`
+outside the checkout. `fork_config.bat` sets `DLSS_SDK_ROOT` when they are there,
+`build_unattended.bat` turns `WITH_DLSS` on in the build folder. Without the headers nothing
+changes. The Clang build folder rebuilt in 3 min. The SDK version fits Blender's code as it is.
+
+**The cause, measured** (background, `_cycles.available_devices("CUDA")`, 3 runs each,
+RTX 5070 Ti): first device search with DLSS built in 1.18 s, official 5.3.1 1.17 s, without DLSS
+0.014 s. Official's Cycles log has 1.3 s between "CUDA version supported by the driver" and
+"Added device"; that gap is `DLSSDenoiser::is_device_supported`
+(`NVSDK_NGX_CUDA_GetFeatureRequirements`).
+
+**The change** (switch `cycles_dlss_lazy_check`):
+- `device_cuda_info` (`device/cuda/device.cpp`) no longer asks during the device search.
+- Rendering already asks `DLSSDenoiser::is_device_supported` directly (`use_dlss_denoiser`,
+  `sync.cpp`); unchanged.
+- The Cycles add-on's `has_dlss_gpu_devices` (the only reader of item 9 of a device tuple) asks
+  through a new `_cycles.device_supports_dlss(device_id)`, only for devices in use. It is called
+  only when DLSS is the chosen viewport denoiser.
+- Item 9 reports the answer once it is known, `False` before: the one difference from stock that
+  a script can see. No installed add-on reads it (searched).
+- The cache of answers is now guarded by a mutex (stock filled it during the search, so later
+  calls only read it; now the first query can come from the interface and a render thread at
+  once). With the switch on, a failed driver query is kept as "not supported" instead of being
+  repeated on every call, so a failing driver does not cost a second on every panel redraw.
+- New `intern/cycles/util/fork_options.h` reads `BLENDER_FORK_DISABLE` for Cycles (the shadow-skip
+  switch keeps its own copy in `svm.cpp`).
+
+**Result** (`test_dlss_lazy_check.py`, two runs, background, no rendering):
+
+| | Change on | Change off (stock) |
+|---|---|---|
+| First device search | 0.014–0.015 s | 1.18–1.19 s |
+| Item 9 before asking | False | True |
+| `device_supports_dlss` | True (1.16–1.17 s the first time) | True (0.001 s) |
+| Item 9 after asking | True | True |
+| `has_dlss_gpu_devices` | True | True |
+
+`run_checks.sh` against the stock Clang build (which has no DLSS): all OK, 1 min 47 s.
+
+Not done: the viewport with DLSS (does it denoise, does it look like official's), startup timed in
+a window again, a GPU final render against 0.1.1. These need the GPU. Not for public releases
+until the licence questions in plan 10 are answered.
