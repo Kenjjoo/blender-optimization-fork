@@ -1896,6 +1896,7 @@ class CyclesPreferences(bpy.types.AddonPreferences):
         return False
 
     def has_dlss_gpu_devices(self):
+        import _cycles
         compute_device_type = self.get_compute_device_type()
 
         # We need non-CPU devices, used for rendering and supporting DLSS
@@ -1909,8 +1910,10 @@ class CyclesPreferences(bpy.types.AddonPreferences):
                 if not device[8]:
                     continue
 
-                has_device_dlss_support = device[9]
-                if has_device_dlss_support and self.find_existing_device_entry(device).use:
+                # Fork (cycles_dlss_lazy_check): ask, instead of reading device[9], which the
+                # device search no longer fills. Gives the same answer as device[9] in stock;
+                # asked only for devices in use, so an unused card is never queried.
+                if self.find_existing_device_entry(device).use and _cycles.device_supports_dlss(device[2]):
                     return True
 
         return False

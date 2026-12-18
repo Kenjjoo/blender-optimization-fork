@@ -14,6 +14,8 @@
 #include "session/denoising.h"
 #include "session/merge.h"
 
+#include "integrator/denoiser_dlss.h"
+
 #include "util/colorspace.h"
 #include "util/debug.h"
 #include "util/guiding.h"
@@ -497,7 +499,14 @@ static PyObject *available_devices_func(PyObject * /*self*/, PyObject *args)
     PyTuple_SET_ITEM(device_tuple, 6, PyBool_FromLong(device.denoisers & DENOISER_OPTIX));
     PyTuple_SET_ITEM(device_tuple, 7, PyBool_FromLong(device.has_execution_optimization));
     PyTuple_SET_ITEM(device_tuple, 8, PyBool_FromLong(device.meets_driver_requirement));
-    PyTuple_SET_ITEM(device_tuple, 9, PyBool_FromLong(device.denoisers & DENOISER_DLSS));
+    /* Fork (cycles_dlss_lazy_check): the device search no longer asks for DLSS, so report what
+     * is known. Until DLSS was checked for this device that is false; the Cycles add-on asks
+     * with `device_supports_dlss` instead. */
+    bool dlss_supported = device.denoisers & DENOISER_DLSS;
+#ifdef WITH_DLSS
+    dlss_supported = dlss_supported || DLSSDenoiser::is_device_supported_if_known(device);
+#endif
+    PyTuple_SET_ITEM(device_tuple, 9, PyBool_FromLong(dlss_supported));
     PyTuple_SET_ITEM(ret, i, device_tuple);
   }
 
@@ -528,6 +537,26 @@ static PyObject *osl_compile_func(PyObject * /*self*/, PyObject *args)
   Py_RETURN_TRUE;
 }
 #endif
+
+/* Fork (cycles_dlss_lazy_check): whether the device with this id supports DLSS. Asks the driver
+ * the first time for each device (about a second), then answers from a cache. The same answer as
+ * item 9 of `available_devices` in stock. */
+static PyObject *device_supports_dlss_func(PyObject * /*self*/, PyObject *args)
+{
+  const char *device_id;
+  if (!PyArg_ParseTuple(args, "s", &device_id)) {
+    return nullptr;
+  }
+#ifdef WITH_DLSS
+  for (const DeviceInfo &device : Device::available_devices(DEVICE_MASK_CUDA | DEVICE_MASK_OPTIX))
+  {
+    if (device.id == device_id) {
+      return PyBool_FromLong(DLSSDenoiser::is_device_supported(device));
+    }
+  }
+#endif
+  Py_RETURN_FALSE;
+}
 
 static PyObject *system_info_func(PyObject * /*self*/, PyObject * /*value*/)
 {
@@ -910,6 +939,7 @@ static PyMethodDef methods[] = {
     {"osl_compile", osl_compile_func, METH_VARARGS, ""},
 #endif
     {"available_devices", available_devices_func, METH_VARARGS, ""},
+    {"device_supports_dlss", device_supports_dlss_func, METH_VARARGS, ""},
     {"system_info", system_info_func, METH_NOARGS, ""},
 
     /* Standalone denoising */

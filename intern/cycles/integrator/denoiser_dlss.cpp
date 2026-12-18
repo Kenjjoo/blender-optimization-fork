@@ -10,7 +10,9 @@
 
 #  include "device/cuda/device_impl.h"
 
+#  include "util/fork_options.h"
 #  include "util/path.h"
+#  include "util/thread.h"
 
 #  define NVSDK_NGX_HEADER_ONLY
 #  include <nvsdk_ngx.h>
@@ -144,15 +146,34 @@ DLSSDenoiser::~DLSSDenoiser()
   delete ngx_device_;
 }
 
+/* 'NVSDK_NGX_CUDA_GetFeatureRequirements' is an expensive call, so cache the result (since
+ * 'is_device_supported' is called a lot).
+ *
+ * Fork (cycles_dlss_lazy_check): stock fills the cache during the device search, so later calls
+ * only read it. With the check left to the first use, the interface and a render thread can ask
+ * for the first time together, so the cache is guarded by a mutex. It is held during the driver
+ * query, so the query runs once. */
+static ccl::map<int, NVSDK_NGX_Feature_Support_Result> supported_cache;
+static thread_mutex supported_cache_mutex;
+
+bool DLSSDenoiser::is_device_supported_if_known(const DeviceInfo &device)
+{
+  if (device.type != DEVICE_CUDA && device.type != DEVICE_OPTIX) {
+    return false;
+  }
+  const thread_scoped_lock lock(supported_cache_mutex);
+  const auto it = supported_cache.find(device.num);
+  return it != supported_cache.end() &&
+         it->second == NVSDK_NGX_FeatureSupportResult_Supported;
+}
+
 bool DLSSDenoiser::is_device_supported(const DeviceInfo &device)
 {
   if (device.type != DEVICE_CUDA && device.type != DEVICE_OPTIX) {
     return false;
   }
 
-  /* 'NVSDK_NGX_CUDA_GetFeatureRequirements' is an expensive call, so cache the result (since
-   * 'is_device_supported' is called a lot). */
-  static ccl::map<int, NVSDK_NGX_Feature_Support_Result> supported_cache;
+  const thread_scoped_lock lock(supported_cache_mutex);
   if (const auto it = supported_cache.find(device.num); it != supported_cache.end()) {
     return it->second == NVSDK_NGX_FeatureSupportResult_Supported;
   }
@@ -181,6 +202,12 @@ bool DLSSDenoiser::is_device_supported(const DeviceInfo &device)
     return requirement.FeatureSupported == NVSDK_NGX_FeatureSupportResult_Supported;
   }
   else {
+    /* Fork (cycles_dlss_lazy_check): stock asks again on every call after a failed query. With
+     * the check left to the interface, that would cost a second on every redraw of the denoising
+     * panel, so the failure is kept as "not supported". */
+    if (fork_dlss_lazy_check_enabled()) {
+      supported_cache.emplace(device.num, NVSDK_NGX_FeatureSupportResult_CheckNotPresent);
+    }
     return false;
   }
 }

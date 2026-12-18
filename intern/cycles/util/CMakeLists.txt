@@ -64,6 +64,7 @@ set(SRC_HEADERS
   defines.h
   deque.h
   disjoint_set.h
+  fork_options.h
   guarded_allocator.h
   guiding.h
   half.h

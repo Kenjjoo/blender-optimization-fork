@@ -13,6 +13,7 @@
 #  include "integrator/denoiser_dlss.h"
 #  include "integrator/denoiser_oidn_gpu.h"  // IWYU pragma: keep
 
+#  include "util/fork_options.h"
 #  include "util/string.h"
 #  ifdef _WIN32
 #    include "util/windows.h"
@@ -201,7 +202,9 @@ void device_cuda_info(vector<DeviceInfo> &devices)
     }
 #  endif
 #  if defined(WITH_DLSS)
-    if (DLSSDenoiser::is_device_supported(info)) {
+    /* Fork (cycles_dlss_lazy_check): the driver query costs about a second, so it is left to
+     * the first use, see `DLSSDenoiser::is_device_supported`. */
+    if (!fork_dlss_lazy_check_enabled() && DLSSDenoiser::is_device_supported(info)) {
       info.denoisers |= DENOISER_DLSS;
     }
 #  endif

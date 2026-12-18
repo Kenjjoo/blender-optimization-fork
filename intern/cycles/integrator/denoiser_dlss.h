@@ -21,6 +21,9 @@ class DLSSDenoiser : public DenoiserGPU {
   ~DLSSDenoiser();
 
   static bool is_device_supported(const DeviceInfo &device);
+  /* Fork (cycles_dlss_lazy_check): the answer of #is_device_supported if it was already asked
+   * for this device, otherwise false. Never asks the driver. */
+  static bool is_device_supported_if_known(const DeviceInfo &device);
 
  private:
   bool denoise_create_if_needed(DenoiseContext &context) override;

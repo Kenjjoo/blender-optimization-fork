@@ -56,6 +56,12 @@ enum class Option {
    * library; listed here so the name is known.
    */
   CyclesShadowSkipUnusedNodes = 13,
+  /**
+   * Cycles: the device search does not ask the NVIDIA driver whether DLSS is supported (about a
+   * second); that is asked when DLSS is first used or shown. Read by Cycles itself
+   * (`intern/cycles/util/fork_options.h`); listed here so the name is known.
+   */
+  CyclesDlssLazyCheck = 14,
 };
 
 /**
