@@ -42,8 +42,7 @@ Updated 2026-12-09.
 
 | Item | Why | Basis |
 |---|---|---|
-| **Hair cards, H2: keep 6 shadow hits per round on the GPU instead of 4** ([plans/09](plans/09_hair_cards_render_study.md)) | Shadow rays through many transparent card layers are where the time goes; H2 cuts the rounds by a third. **Bigger than planned** (read from source, 2026-12-18): the hit count is also the size of per-ray memory that Blender allocates, so Blender and every kernel change together, including the regular one; a simple on/off switch is not possible. Needs a decision first | Measured cost, change not built |
-| **Kernels for other cards** for `cycles_cuda_no_curve_kernel` | Only RTX 50 (`sm_120`) so far; a release needs the architectures official ships (about 7 min each on one core) and possibly CUDA 12.9.1 for the older ones | – |
+| **Kernels for other cards** for `cycles_cuda_no_curve_kernel` | Only RTX 50 (`sm_120`) so far. `sm_75` and `sm_86` (RTX 20, 30 and 40) need about 7 min each with the CUDA 13.4.1 already there; the older cards official covers (`sm_50` to `sm_70`) are built with CUDA 12.9.1, not on the build machine; without a variant nothing changes for them | – |
 | Find a scene that triggers the "last modifier" problem (work log entries 23, 24) | The fix is in, but the window check cannot trigger the problem on any build | – |
 
 ## Queued
@@ -87,7 +86,13 @@ The first four are each around 1 ms or less on the real hair model (work log ent
 Measured on the GPU on 2026-12-09 ([plans/07](plans/07_render_pipeline_study.md)): at the
 production scene's own 350 samples, sampling is 93% of a frame. Persistent Data (a Blender
 setting) already saves 4.1 s per frame. **The candidates outside sampling below are shelved for
-now**; the next render items are inside sampling (hair cards, H2 and kernels for other cards, above).
+now**; the next render item is inside sampling (kernels for other cards, above).
+
+**Parked by the developer on 2026-12-18: hair cards, H2** (6 shadow hits per round on the GPU
+instead of 4, [plans/09](plans/09_hair_cards_render_study.md)). The hit count also sizes per-ray
+memory that Blender allocates, so Blender and every kernel, the regular one included, would change
+together; no simple on/off switch, and the fork would have to ship its own regular kernels for
+every card generation.
 
 | Item | Size | Basis |
 |---|---|---|

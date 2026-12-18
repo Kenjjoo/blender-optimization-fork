@@ -253,4 +253,4 @@ time and picture; then H7; then H2 on top.
 part of the launch parameters both kernels share. So Blender and every kernel, the regular one
 included, must be built with the same number. H2 therefore means shipping the fork's own regular
 kernels for every architecture as well, and a runtime on/off switch would need two complete sets
-of kernels and two host layouts. Not started; needs a decision.
+of kernels and two host layouts. **Parked by the developer on 2026-12-18.**
