@@ -87,7 +87,28 @@ echo [%date% %time%] libraries ready >> "%STATUS%"
 
 echo ==== Building ====
 echo [%date% %time%] building >> "%STATUS%"
+rem DLSS is off by default in Blender's CMake (only its release config turns it on), and
+rem make.bat passes no extra options. Turn it on in the build folder's settings when the
+rem headers are present (DLSS_SDK_ROOT, see fork_config.bat). A new build folder gets its
+rem settings during the first make, so it is configured, switched over and built a second time.
+set "DLSS_PASS=1"
+:make_again
+set "BDIR=%FORK_BUILD_DIR%"
+if not defined BDIR for %%i in ("%SRC%\..\build_windows_x64_vc18_Release") do set "BDIR=%%~fi"
+set "DLSS_SWITCHED="
+if defined DLSS_SDK_ROOT if exist "%BDIR%\CMakeCache.txt" findstr /c:"WITH_DLSS:BOOL=ON" "%BDIR%\CMakeCache.txt" >nul || (
+  cmake -DWITH_DLSS=ON "-DDLSS_SDK_ROOT=%DLSS_SDK_ROOT%" "%BDIR%" >nul || goto fail
+  echo [%date% %time%] DLSS turned on in %BDIR% >> "%STATUS%"
+  set "DLSS_SWITCHED=1"
+)
+if defined DLSS_SWITCHED if "%DLSS_PASS%"=="2" goto make_run
+if "%DLSS_PASS%"=="2" goto make_done
+:make_run
 powershell -NoProfile -ExecutionPolicy Bypass -Command "cmd /c '%SRC%\make.bat' %MAKE_ARGS% 2>&1 | Tee-Object -FilePath '%LOG%'"
+if "%DLSS_PASS%"=="2" goto make_done
+set "DLSS_PASS=2"
+goto make_again
+:make_done
 
 set "KEEP_SRC=%SRC%"
 call "%SCRIPTS%fork_config.bat"

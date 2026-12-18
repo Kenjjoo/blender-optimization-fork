@@ -24,6 +24,14 @@ rem from https://github.com/NVIDIA/optix-dev (NVIDIA's license applies) and unpa
 rem Without them the build has no OptiX device, only CUDA.
 if exist "%ROOT%\sdk\optix-dev-9.0.0\include\optix.h" set "OPTIX_ROOT_DIR=%ROOT%\sdk\optix-dev-9.0.0"
 
+rem NVIDIA DLSS SDK headers, needed for the DLSS viewport denoiser (official Blender has it).
+rem Not part of Blender's library download: from https://github.com/NVIDIA/DLSS, tag v310.9.16,
+rem only these files of its include folder: nvsdk_ngx.h, nvsdk_ngx_defs.h,
+rem nvsdk_ngx_defs_dlssd.h, nvsdk_ngx_params.h, nvsdk_ngx_loader.h, nvsdk_ngx_standalone_cuda.h,
+rem nvsdk_ngx_standalone_common.h. NVIDIA's license applies; never add them to the repository.
+rem Without them the build has no DLSS, as releases up to 0.1.1. See fork\plans\10_dlss_and_startup.md.
+if exist "%ROOT%\sdk\dlss-sdk-310.9.16\include\nvsdk_ngx.h" set "DLSS_SDK_ROOT=%ROOT%\sdk\dlss-sdk-310.9.16"
+
 rem Visual Studio (2022 or 2026) with the C++ toolset.
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 set "VSPATH="
