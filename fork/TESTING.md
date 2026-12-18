@@ -14,7 +14,8 @@ it yourself (with Clang, as the releases are), see [SETUP_GUIDE.md](SETUP_GUIDE.
 - **Cycles GPU rendering:** NVIDIA cards with OptiX or CUDA, AMD cards with HIP (without
   hardware ray tracing). OptiX and CUDA are tested; HIP is included (the official kernels) but
   has not been tried on an AMD card. Intel GPU rendering is not included; use official Blender
-  for that.
+  for that. The NVIDIA DLSS viewport denoiser is not included either (up to 0.1.1); final
+  renders never use it.
 - **Comparing with the official download:** from 0.1.1 on this fork is built with the same
   compiler as official Blender (Clang), so Cycles CPU renders match official ones exactly on
   the test scene; GPU renders differ in the last digits, as official GPU renders do between

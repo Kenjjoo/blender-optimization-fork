@@ -12,8 +12,8 @@ Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
 > [!NOTE]
 > **Early stage.** Windows only so far, measured on one machine and a few production scenes.
 > Cycles renders on the GPU from version 0.1.0 on (NVIDIA OptiX and CUDA tested; AMD HIP
-> included, not tested); test builds 1 and 2 rendered on the CPU only. Intel GPU rendering is
-> not included. From 0.1.1 on it is built with Clang, like the official download, and Cycles
+> included, not tested); test builds 1 and 2 rendered on the CPU only. Intel GPU rendering and the
+> NVIDIA DLSS viewport denoiser are not included. From 0.1.1 on it is built with Clang, like the official download, and Cycles
 > CPU renders of the test scene match official Blender 5.3.1 exactly.
 > Not affiliated with or endorsed by the Blender Foundation.
 
