@@ -30,7 +30,7 @@ Updated 2026-12-09.
 | Particle hair | The face conversion is kept between updates (small gain) | `particle_keep_tessfaces` | 20 |
 | Cycles | Shadow rays skip shader nodes that cannot change transparency: identical image, about 3% on one hair-card scene with CUDA. **Built and tested, not in a release yet** | `cycles_shadow_skip_unused_nodes` | 32 |
 | Cycles | DLSS viewport denoiser, as in official, without official's 1.15 s check at startup: asked when DLSS is first used. Start to first drawn view 4.34 → 3.10 s (official 4.17 s); the DLSS viewport matches official's. **Built and tested, not for public releases until the licence questions are answered** ([plans/10](plans/10_dlss_and_startup.md)) | `cycles_dlss_lazy_check` | 35 |
-| Cycles | **Hair cards, H7:** CUDA renders of scenes without curves use a kernel compiled without the curve traversal: hair-card scene 53.6 → 46.2 s sampling (−14%), same image within the GPU run-to-run spread. RTX 50 only so far. **Built and tested, not in a release yet** | `cycles_cuda_no_curve_kernel` | 36 |
+| Cycles | **Hair cards, H7:** CUDA renders of scenes without curves use a kernel compiled without the curve traversal: hair-card scene 53.6 → 46.2 s sampling (−14%), same image within the GPU run-to-run spread. kernels for RTX 20 to 50, measured on RTX 50. **Built and tested, not in a release yet** | `cycles_cuda_no_curve_kernel` | 36 |
 | Build | Cycles on the GPU: official precompiled kernels and OptiX headers (0.1.0) | – | 25 |
 | Build | Built with Clang, as official Blender is (0.1.1): Cycles CPU images match official exactly | – | 27 |
 | Tooling | Off switch per change, frame timing log, critical-path report, identity tests, `run_checks.sh`, test runner that protects the user's temp folder and settings | – | 7, 12, 25, 30 |
@@ -42,7 +42,7 @@ Updated 2026-12-09.
 
 | Item | Why | Basis |
 |---|---|---|
-| **Kernels for other cards** for `cycles_cuda_no_curve_kernel` | Only RTX 50 (`sm_120`) so far. `sm_75` and `sm_86` (RTX 20, 30 and 40) need about 7 min each with the CUDA 13.4.1 already there; the older cards official covers (`sm_50` to `sm_70`) are built with CUDA 12.9.1, not on the build machine; without a variant nothing changes for them | – |
+| **Kernels for older cards** for `cycles_cuda_no_curve_kernel` | Compiled for `sm_75`, `sm_86`, `sm_120` (RTX 20 to 50, GTX 16; 2026-12-18, about 4 min each). The older cards official covers (`sm_50` to `sm_70`: GTX 900, GTX 10, Titan V) would need CUDA 12.9.1, not on the build machine; without a variant nothing changes for them. Low priority | – |
 | Find a scene that triggers the "last modifier" problem (work log entries 23, 24) | The fix is in, but the window check cannot trigger the problem on any build | – |
 
 ## Queued
@@ -86,7 +86,7 @@ The first four are each around 1 ms or less on the real hair model (work log ent
 Measured on the GPU on 2026-12-09 ([plans/07](plans/07_render_pipeline_study.md)): at the
 production scene's own 350 samples, sampling is 93% of a frame. Persistent Data (a Blender
 setting) already saves 4.1 s per frame. **The candidates outside sampling below are shelved for
-now**; the next render item is inside sampling (kernels for other cards, above).
+now**.
 
 **Parked by the developer on 2026-12-18: hair cards, H2** (6 shadow hits per round on the GPU
 instead of 4, [plans/09](plans/09_hair_cards_render_study.md)). The hit count also sizes per-ray

@@ -1665,3 +1665,10 @@ Not tested: the viewport, where one device stays loaded while curves are added o
 choice is made on every scene data upload, so it should follow; not tried), multi-GPU, other card
 generations (no variant compiled yet; without one nothing changes). H2 turned out larger than
 planned, see the study.
+
+**Addendum, same day: kernels for other cards.** `compile_cuda_kernel.bat sm_75` and `sm_86`
+(about 4 min each, both at once; RTX 20, GTX 16, RTX 30 and RTX 40, which loads `sm_86`). Checked
+without such a card: each has the same CUDA release (13.4.59) and target in its tool note as
+official's kernel for that architecture, and the same 78 kernel functions. Not run on those cards.
+The older architectures official ships (`sm_50` to `sm_70`) are built with CUDA 12.9.1, which is
+not on the build machine; they keep the official kernel.

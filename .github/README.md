@@ -108,7 +108,7 @@ Viewport playback of that character after the Subdivision changes, before the la
 | Change | Before | After |
 |---|---|---|
 | **Cycles shadow rays** skip shader nodes that cannot change transparency. One hair-card scene, CUDA, 512 samples, sampling time, mean of three runs | 54.9 s | 53.2 s |
-| **Hair cards on CUDA:** scenes without curve hair render with a GPU kernel built without the curve code, which leaves room for more rays at once. Same hair-card scene, 512 samples, sampling time, mean of three runs; same image within the GPU's run-to-run spread. RTX 50 cards so far | 53.6 s | 46.2 s |
+| **Hair cards on CUDA:** scenes without curve hair render with a GPU kernel built without the curve code, which leaves room for more rays at once. Same hair-card scene, 512 samples, sampling time, mean of three runs; same image within the GPU's run-to-run spread. Kernels for RTX 20 to 50 cards, measured on an RTX 50 | 53.6 s | 46.2 s |
 | **DLSS support check** waits until DLSS is used, instead of costing about a second at every start. Start to first drawn 3D view in a window, the developer's preferences and add-ons, NVIDIA RTX 5070 Ti, mean of three runs; "Before" is the same build with this change off (official 5.3.1: 4.17 s) | 4.34 s | 3.10 s |
 
 Every change is tested against official Blender built the same way and can be switched off.
