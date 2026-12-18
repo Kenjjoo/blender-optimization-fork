@@ -40,7 +40,7 @@ what became of it.
 | [plans/06_addon_costs.md](plans/06_addon_costs.md) | – | Playback cost of each installed add-on, measured 2026-12-05 | historical (measurement) |
 | [plans/07_render_pipeline_study.md](plans/07_render_pipeline_study.md) | developers | Where a Cycles animation frame's time goes, measured on the GPU; render candidates R1 to R11 | current |
 | [plans/08_volumetrics_study.md](plans/08_volumetrics_study.md) | developers | Volumes in Cycles and EEVEE (source reading, not measured); candidates V1 to V8 | current, not started |
-| [plans/09_hair_cards_render_study.md](plans/09_hair_cards_render_study.md) | developers | Why hair cards render slowly in Cycles; the shadow-skip change; next step H2 | current |
+| [plans/09_hair_cards_render_study.md](plans/09_hair_cards_render_study.md) | developers | Why hair cards render slowly in Cycles; the shadow-skip change (H1); the kernel without curve traversal (H7); why H2 is bigger than planned | current |
 | [plans/10_dlss_and_startup.md](plans/10_dlss_and_startup.md) | developers | Startup measured against official; the missing DLSS denoiser; adding it without the 1.15 s startup check (switch 15, built and tested) | current |
 
 ## Tools for testers

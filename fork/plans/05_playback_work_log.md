@@ -1610,3 +1610,58 @@ Compared outside the splash screen, which covers part of the view (mean differen
 
 DLSS in FLOW Engine gives official's picture; OpenImageDenoise differs visibly more, so DLSS was
 really used. Not done: a GPU final render against 0.1.1 (final renders do not use DLSS).
+
+## Entry 36: hair cards H7, a CUDA kernel without the curve traversal (`cycles_cuda_no_curve_kernel`) (2026-12-18)
+
+Design and source reading: [09_hair_cards_render_study.md](09_hair_cards_render_study.md), sections
+"Why curve support costs a scene without curves" and "H7 built and measured".
+
+**Kernels** (CUDA 13.4.1, `sm_120`, official's flags from
+`intern/cycles/kernel/device/cuda/CMakeLists.txt`, about 7 min each on one core):
+- The regular kernel compiled by the fork is the same as official's `kernel_sm_120.cubin` in all
+  630 ELF sections except NVIDIA's tool note (it recorded an extra `-v`, used only to print
+  register counts; `compile_cuda_kernel.bat` does not pass it).
+- The variant (`-D __KERNEL_FORK_NO_CURVE_TRAVERSAL__`): `intersect_closest` 153 → 125 registers,
+  `intersect_shadow` 153 → 112.
+
+**Change** (commit `5257c7f587f`): `kernel/bvh/bvh.h` leaves the curve variants of the closest-hit
+and transparent-shadow traversals out when the define is set (without it, the same code as
+stock). `device/cuda/device_impl.cpp` loads `lib/kernel_fork_nocurves_sm_XY.cubin.zst` beside
+the regular kernel if the build has it for the card (plain CUDA only, not OptiX, not adaptive
+compilation), writes every launch parameter to both modules, and from the uploaded `KernelData`
+(`bvh.have_curves`) decides which module's functions the queue launches. New
+`fork/scripts/compile_cuda_kernel.bat`; `build_unattended.bat` copies `fork_kernels\kernel_fork_*`.
+
+**Hair card scene** (the scene of entries 32 to 34, CUDA, 512 samples, courtyard HDRI, runs
+alternated on/off/off/on/on/off; the scene file's checksum and date unchanged afterwards):
+
+| Run | Variant (switch on) | Official kernel (switch off) |
+|---|---|---|
+| 1 | 46.27 s | 53.17 s |
+| 2 | 46.15 s | 53.36 s |
+| 3 | 46.06 s | 54.43 s |
+| Mean | **46.16 s** | 53.65 s |
+
+−7.5 s, −14% sampling time. The log shows the variant loaded and launched in every "on" run and
+not at all in the "off" runs.
+
+Image, full-size 32-bit float, `test_gpu_render.py compare` (mean difference / largest):
+
+| Pair | Mean | Largest |
+|---|---|---|
+| off 1 vs off 2, off 2 vs off 3 | 0.83e-6, 0.45e-6 | 0.025, 0.045 |
+| on 1 vs on 2, on 2 vs on 3 | 0.86e-6, 0.81e-6 | 0.045, 0.027 |
+| off vs on, runs 1, 2, 3 | 0.83e-6, 0.62e-6, 0.91e-6 | 0.045, 0.026, 0.045 |
+
+Within the run-to-run spread, unlike the whole-feature kernel of entry 34 (1.9e-6 to 2.3e-6).
+
+**`test_no_curve_kernel.py`** (generated scene, 64 samples, CUDA): the variant runs for the mesh
+scene with the switch on, not with it off, and not for the scene with particle hair. Mesh scene on
+against off 3.1e-8 mean, the same as two "on" runs. The hair scene is not reproducible between two
+runs of the same build (0.0085 mean with the switch off twice, probably the particle hair), and on
+against off is the same (0.0087). `run_checks.sh` against the stock Clang build: all OK.
+
+Not tested: the viewport, where one device stays loaded while curves are added or removed (the
+choice is made on every scene data upload, so it should follow; not tried), multi-GPU, other card
+generations (no variant compiled yet; without one nothing changes). H2 turned out larger than
+planned, see the study.

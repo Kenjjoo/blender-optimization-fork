@@ -223,3 +223,34 @@ What to build, instead of the whole-feature removal:
 
 Order of work: build the fork's own kernels and show the full one matches the official one in
 time and picture; then H7; then H2 on top.
+
+### H7 built and measured (2026-12-18, work log entry 36)
+
+- **The fork's own kernels match official's.** The regular kernel compiled with official's flags
+  (`fork/scripts/compile_cuda_kernel.bat sm_120 full`, CUDA 13.4.1) is the same as official's in
+  every code section; the only differing ELF section is NVIDIA's tool note, which recorded an
+  extra `-v` flag used to print register counts. On 2026-12-10 the regular kernel compiled
+  locally also rendered in the same time as official's (entry 34).
+- **The variant**, `__KERNEL_FORK_NO_CURVE_TRAVERSAL__` in `kernel/bvh/bvh.h`, leaves out only the
+  `_hair` and `_hair_motion` variants of the closest-hit and transparent-shadow traversals; motion
+  blur, the local and volume traversals and all shading stay. Registers: `intersect_closest`
+  153 → 125, `intersect_shadow` 153 → 112 (the whole-feature scene kernel had 88 and 93).
+- **Host:** switch `cycles_cuda_no_curve_kernel`. Loaded beside the official kernel when the build
+  has `lib/kernel_fork_nocurves_sm_XY.cubin.zst`; launch parameters are written to both; the
+  variant is launched while the uploaded scene data has `have_curves` false.
+- **Result, hair card scene** (CUDA, 512 samples, runs alternated): sampling 46.3, 46.1, 46.1 s
+  with the variant against 53.2, 53.4, 54.4 s with official's kernel: **−7.5 s (−14%)**, about two
+  thirds of the 11.8 s the whole-feature kernel gained.
+- **Image:** the variant against official differs by a mean of 0.6e-6 to 0.9e-6, the same as two
+  runs of one kernel (0.5e-6 to 0.9e-6). The skin difference of the whole-feature kernel
+  (1.9e-6 to 2.3e-6) does not appear, so it came from a feature H7 keeps; its cause no longer
+  matters for H7 and was not looked into further.
+
+### H2 is bigger than planned (read from source, 2026-12-18)
+
+`INTEGRATOR_SHADOW_ISECT_SIZE_GPU` is also the size of the per-ray shadow hit arrays
+(`kernel/integrator/shadow_state_template.h`), which the host allocates and whose pointers are
+part of the launch parameters both kernels share. So Blender and every kernel, the regular one
+included, must be built with the same number. H2 therefore means shipping the fork's own regular
+kernels for every architecture as well, and a runtime on/off switch would need two complete sets
+of kernels and two host layouts. Not started; needs a decision.

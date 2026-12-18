@@ -3,9 +3,9 @@
 Which document answers what: [INDEX.md](INDEX.md). Measured results: the
 [front page](../.github/README.md). Building: [SETUP_GUIDE.md](SETUP_GUIDE.md).
 
-**Status (2026-12-18):** 13 changes are in the latest release, 0.1.1. Two more
-(`cycles_shadow_skip_unused_nodes`, `cycles_dlss_lazy_check`) are built and tested but not in a
-release yet. The `perf`
+**Status (2026-12-18):** 13 changes are in the latest release, 0.1.1. Three more
+(`cycles_shadow_skip_unused_nodes`, `cycles_dlss_lazy_check`, `cycles_cuda_no_curve_kernel`) are
+built and tested but not in a release yet. The `perf`
 branch is official Blender 5.3.1 plus those changes, this `fork/` folder, `.lfsconfig`,
 `CLAUDE.md` and the GitHub front page.
 
@@ -66,6 +66,7 @@ preferences, not visible to Python.
 | 13 | `python_unchanged_write_no_redraw` | During playback, a script that writes a value a property already has no longer makes the editors redraw. Update functions, message bus and dependency graph updates still run. | `test_python_unchanged_write.py` | 21 |
 | 14 | `cycles_shadow_skip_unused_nodes` | **Not in a release yet** (after 0.1.1). Cycles: shadow rays skip the shader nodes that cannot change how much light a surface lets through. Identical image. Read by Cycles itself (`intern/cycles/scene/svm.cpp`). | `test_shadow_skip.py` | 32 |
 | 15 | `cycles_dlss_lazy_check` | **Not in a release yet**; only does something in a build with DLSS (see [SETUP_GUIDE.md](SETUP_GUIDE.md)). Cycles: the device search no longer asks the NVIDIA driver whether DLSS is supported, which takes about a second at startup; that is asked the first time DLSS is shown or used. **One known difference from stock:** item 9 of a device from `_cycles.available_devices` (DLSS support) is `False` until DLSS was asked for that device; the Cycles add-on asks with `_cycles.device_supports_dlss` instead. Read by Cycles itself (`intern/cycles/util/fork_options.h`). | `test_dlss_lazy_check.py` | 35 |
+| 16 | `cycles_cuda_no_curve_kernel` | **Not in a release yet**; only does something when the build ships the fork's own kernel for the card (`fork_kernels`, see [SETUP_GUIDE.md](SETUP_GUIDE.md); so far RTX 50, `sm_120`). Cycles with CUDA: while the scene has no curves, the kernels run from a second kernel compiled without the curve traversal, which needs fewer registers (153 → 125 and 112). The image is the same within the run-to-run spread of GPU renders. Not used with OptiX. Read by Cycles itself (`intern/cycles/util/fork_options.h`). | `test_no_curve_kernel.py` | 36 |
 
 What each change gains is on the [front page](../.github/README.md); how it was measured is in
 the work log entry.

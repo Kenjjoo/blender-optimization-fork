@@ -30,6 +30,7 @@ Updated 2026-12-09.
 | Particle hair | The face conversion is kept between updates (small gain) | `particle_keep_tessfaces` | 20 |
 | Cycles | Shadow rays skip shader nodes that cannot change transparency: identical image, about 3% on one hair-card scene with CUDA. **Built and tested, not in a release yet** | `cycles_shadow_skip_unused_nodes` | 32 |
 | Cycles | DLSS viewport denoiser, as in official, without official's 1.15 s check at startup: asked when DLSS is first used. Start to first drawn view 4.34 → 3.10 s (official 4.17 s); the DLSS viewport matches official's. **Built and tested, not for public releases until the licence questions are answered** ([plans/10](plans/10_dlss_and_startup.md)) | `cycles_dlss_lazy_check` | 35 |
+| Cycles | **Hair cards, H7:** CUDA renders of scenes without curves use a kernel compiled without the curve traversal: hair-card scene 53.6 → 46.2 s sampling (−14%), same image within the GPU run-to-run spread. RTX 50 only so far. **Built and tested, not in a release yet** | `cycles_cuda_no_curve_kernel` | 36 |
 | Build | Cycles on the GPU: official precompiled kernels and OptiX headers (0.1.0) | – | 25 |
 | Build | Built with Clang, as official Blender is (0.1.1): Cycles CPU images match official exactly | – | 27 |
 | Tooling | Off switch per change, frame timing log, critical-path report, identity tests, `run_checks.sh`, test runner that protects the user's temp folder and settings | – | 7, 12, 25, 30 |
@@ -41,7 +42,8 @@ Updated 2026-12-09.
 
 | Item | Why | Basis |
 |---|---|---|
-| **Hair cards, H2: keep 6 shadow hits per round on the GPU instead of 4** ([plans/09](plans/09_hair_cards_render_study.md)) | Shadow rays through many transparent card layers are where the time goes; H2 cuts the rounds by a third. It is kernel code, so the fork must compile its own CUDA kernels for it: the CUDA 13.4.1 compiler (the version official 5.3 uses) is now on the build machine; a kernel build has not been tried | Measured cost, change not built |
+| **Hair cards, H2: keep 6 shadow hits per round on the GPU instead of 4** ([plans/09](plans/09_hair_cards_render_study.md)) | Shadow rays through many transparent card layers are where the time goes; H2 cuts the rounds by a third. **Bigger than planned** (read from source, 2026-12-18): the hit count is also the size of per-ray memory that Blender allocates, so Blender and every kernel change together, including the regular one; a simple on/off switch is not possible. Needs a decision first | Measured cost, change not built |
+| **Kernels for other cards** for `cycles_cuda_no_curve_kernel` | Only RTX 50 (`sm_120`) so far; a release needs the architectures official ships (about 7 min each on one core) and possibly CUDA 12.9.1 for the older ones | – |
 | Find a scene that triggers the "last modifier" problem (work log entries 23, 24) | The fix is in, but the window check cannot trigger the problem on any build | – |
 
 ## Queued
@@ -85,7 +87,7 @@ The first four are each around 1 ms or less on the real hair model (work log ent
 Measured on the GPU on 2026-12-09 ([plans/07](plans/07_render_pipeline_study.md)): at the
 production scene's own 350 samples, sampling is 93% of a frame. Persistent Data (a Blender
 setting) already saves 4.1 s per frame. **The candidates outside sampling below are shelved for
-now**; the next render item is inside sampling (hair cards, H2, above).
+now**; the next render items are inside sampling (hair cards, H2 and kernels for other cards, above).
 
 | Item | Size | Basis |
 |---|---|---|
