@@ -545,11 +545,16 @@ static bool bli_executable_path_get(LPWSTR path, DWORD size)
   }
 
   /* Replace the filename "blender.exe" with "blender-launcher.exe". */
+  /* Fork: releases name the programs "FLOW Engine.exe" and "FLOW Engine Launcher.exe". */
+  const wchar_t *launcher_name = (_wcsicmp(PathFindFileNameW(executable_path),
+                                           L"FLOW Engine.exe") == 0) ?
+                                     L"FLOW Engine Launcher.exe" :
+                                     L"blender-launcher.exe";
   if (!PathRemoveFileSpecW(executable_path)) {
     /* Failed to remove the file spec. Use the original path. */
     return true;
   }
-  if (!PathAppendW(executable_path, L"blender-launcher.exe")) {
+  if (!PathAppendW(executable_path, launcher_name)) {
     /* Failed to append the new filename. Use the original path. */
     return true;
   }

@@ -202,11 +202,17 @@ bool BLI_windows_register_blend_extension(const bool all_users)
   }
 
   /* Replace the actual app name with the wrapper. */
+  const char *launcher_name = "blender-launcher.exe";
   blender_app = strstr(blender_path, "blender.exe");
+  if (!blender_app) {
+    /* Fork: releases name the program "FLOW Engine.exe" (`fork/scripts/package_release.py`). */
+    blender_app = strstr(blender_path, "FLOW Engine.exe");
+    launcher_name = "FLOW Engine Launcher.exe";
+  }
   if (!blender_app) {
     return false;
   }
-  strcpy(blender_app, "blender-launcher.exe");
+  strcpy(blender_app, launcher_name);
 
   if (!open_registry_hive(all_users, &root)) {
     return false;

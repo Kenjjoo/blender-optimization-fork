@@ -45,6 +45,9 @@ def url_from_blender() -> str:
         blender_bin = script_directory.joinpath("../../../../../../MacOS/Blender")
     elif os_type == "Windows":
         blender_bin = script_directory.joinpath("../../../../../Blender.exe")
+        # Fork: releases name the program "FLOW Engine.exe".
+        if not blender_bin.exists():
+            blender_bin = script_directory.joinpath("../../../../../FLOW Engine.exe")
     else:  # Linux and other Unix systems.
         blender_bin = script_directory.joinpath("../../../../../blender")
 

@@ -4,7 +4,7 @@ rem all of them switched off (which behaves like the Blender version the fork is
 rem
 rem HOW TO USE
 rem   1. Put this file and performance_report.py into the FLOW Engine folder, next to
-rem      blender.exe.
+rem      "FLOW Engine.exe" ("blender.exe" up to version 0.1.1).
 rem   2. Drag your .blend file onto this file.
 rem   3. Blender opens twice, plays the animation for a few seconds each time and closes
 rem      by itself. Do not touch it while it plays.
@@ -19,8 +19,10 @@ if "%~1"=="" (
   pause
   exit /b 1
 )
-if not exist "%~dp0blender.exe" (
-  echo blender.exe was not found next to this file. Put this file into the FLOW Engine folder.
+set "PROGRAM=%~dp0FLOW Engine.exe"
+if not exist "%PROGRAM%" set "PROGRAM=%~dp0blender.exe"
+if not exist "%PROGRAM%" (
+  echo "FLOW Engine.exe" was not found next to this file. Put this file into the FLOW Engine folder.
   pause
   exit /b 1
 )
@@ -33,11 +35,11 @@ set "BLENDER_PERF_REPORT_QUIT=1"
 
 echo Run 1 of 2: fork changes ON
 set "BLENDER_FORK_DISABLE="
-"%~dp0blender.exe" "%~1" --python "%~dp0performance_report.py"
+"%PROGRAM%" "%~1" --python "%~dp0performance_report.py"
 
 echo Run 2 of 2: fork changes OFF
 set "BLENDER_FORK_DISABLE=all"
-"%~dp0blender.exe" "%~1" --python "%~dp0performance_report.py"
+"%PROGRAM%" "%~1" --python "%~dp0performance_report.py"
 
 echo.
 echo Done. The two reports are in %USERPROFILE%

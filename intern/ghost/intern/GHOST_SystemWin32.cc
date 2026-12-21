@@ -2948,7 +2948,9 @@ static bool isStartedFromCommandPrompt()
     if (getProcessName(ppid, parent_name, sizeof(parent_name))) {
       char *filename = strrchr(parent_name, '\\');
       if (filename != nullptr) {
-        start_from_launcher = strstr(filename, "blender.exe") != nullptr;
+        /* Fork: releases name the program "FLOW Engine.exe". */
+        start_from_launcher = strstr(filename, "blender.exe") != nullptr ||
+                              strstr(filename, "FLOW Engine.exe") != nullptr;
       }
     }
 

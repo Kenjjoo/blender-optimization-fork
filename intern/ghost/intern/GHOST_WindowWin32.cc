@@ -1232,8 +1232,14 @@ void GHOST_WindowWin32::registerWindowAppUserModelProperties()
 
   /* Find the current executable, and see if it's blender.exe if not bail out. */
   GetModuleFileName(0, blender_path, sizeof(blender_path));
+  const char *launcher_name = "blender-launcher.exe";
   char *blender_app = strstr(blender_path, "blender.exe");
   if (!blender_app) {
+    /* Fork: releases name the program "FLOW Engine.exe" (`fork/scripts/package_release.py`). */
+    blender_app = strstr(blender_path, "FLOW Engine.exe");
+    launcher_name = "FLOW Engine Launcher.exe";
+  }
+  if (!blender_app || strlen(blender_path) + strlen("-launcher") >= sizeof(blender_path)) {
     return;
   }
 
@@ -1244,7 +1250,7 @@ void GHOST_WindowWin32::registerWindowAppUserModelProperties()
 
   /* Set the launcher as the shell command so the console window will not flash.
    * when people pin blender to the taskbar. */
-  strcpy(blender_app, "blender-launcher.exe");
+  strcpy(blender_app, launcher_name);
   wsprintfW(shell_command, L"\"%S\"", blender_path);
   UTF16_ENCODE(BLENDER_WIN_APPID);
   UTF16_ENCODE(BLENDER_WIN_APPID_FRIENDLY_NAME);

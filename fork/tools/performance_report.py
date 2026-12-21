@@ -18,7 +18,7 @@
 #   - normal start
 #   - with all fork changes switched off. In a Command Prompt opened in the fork's folder:
 #         set BLENDER_FORK_DISABLE=all
-#         blender.exe
+#         "FLOW Engine.exe"      (up to version 0.1.1: blender.exe)
 #     That run behaves like official Blender 5.3.1, so it shows whether a slowdown comes from
 #     the fork's changes or from Blender 5.3 itself.
 #
