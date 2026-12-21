@@ -2,10 +2,12 @@
 rem Downloads the prebuilt libraries (if missing) and builds Blender without
 rem asking any questions. Safe to re-run: it continues where it stopped.
 rem
-rem Usage: build_unattended.bat [clang] [builddir <full path>] [source <full path>]
+rem Usage: build_unattended.bat [clang] [nodlss] [builddir <full path>] [source <full path>]
 rem   no arguments      MSVC, Blender's default build folder (..\build_windows_x64_vc18_Release)
 rem   clang             compile with clang-cl from Visual Studio, as official Blender does;
 rem                     needs builddir, so an MSVC and a Clang build never share a folder
+rem   nodlss            leave DLSS out even if NVIDIA's headers are there: for public releases,
+rem                     see fork\plans\10_dlss_and_startup.md
 rem   builddir <path>   build folder to use (and to copy the GPU kernels into)
 rem   source <path>     build another checkout with these scripts, for example a worktree of
 rem                     unmodified Blender; its lib\windows_x64 must already be present
@@ -17,10 +19,16 @@ set "SCRIPTS=%~dp0"
 set "COMPILER=msvc"
 set "FORK_BUILD_DIR="
 set "OTHER_SRC="
+set "NO_DLSS="
 :args
 if "%~1"=="" goto args_done
 if /i "%~1"=="clang" (
   set "COMPILER=clang"
+  shift
+  goto args
+)
+if /i "%~1"=="nodlss" (
+  set "NO_DLSS=1"
   shift
   goto args
 )
@@ -92,6 +100,15 @@ rem make.bat passes no extra options. Turn it on in the build folder's settings 
 rem headers are present (DLSS_SDK_ROOT, see fork_config.bat). A new build folder gets its
 rem settings during the first make, so it is configured, switched over and built a second time.
 set "DLSS_PASS=1"
+if not defined NO_DLSS goto make_again
+rem Release build: turn DLSS off again if an earlier build of this folder had it.
+set "DLSS_SDK_ROOT="
+set "BDIR=%FORK_BUILD_DIR%"
+if not defined BDIR for %%i in ("%SRC%\..\build_windows_x64_vc18_Release") do set "BDIR=%%~fi"
+if not exist "%BDIR%\CMakeCache.txt" goto make_again
+findstr /c:"WITH_DLSS:BOOL=ON" "%BDIR%\CMakeCache.txt" >nul || goto make_again
+cmake -DWITH_DLSS=OFF "%BDIR%" >nul || goto fail
+echo [%date% %time%] DLSS turned off in %BDIR% >> "%STATUS%"
 :make_again
 set "BDIR=%FORK_BUILD_DIR%"
 if not defined BDIR for %%i in ("%SRC%\..\build_windows_x64_vc18_Release") do set "BDIR=%%~fi"

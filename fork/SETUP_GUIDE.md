@@ -70,6 +70,7 @@ The scripts are in `fork\scripts`. Run them from a Command Prompt.
 |---|---|
 | (none) | Microsoft's compiler, Blender's default build folder (`..\build_windows_x64_vc18_Release`) |
 | `clang` | Build with Clang. Needs `builddir`, so the two compilers never share a folder. |
+| `nodlss` | Leave DLSS out even if NVIDIA's headers are in `sdk\`. **Always use it for public releases** ([plans/10](plans/10_dlss_and_startup.md)). |
 | `builddir <path>` | The build folder. The GPU kernels are copied into it after the build. A relative path is taken from the current folder. |
 | `source <path>` | Build another checkout with these scripts, for example a git worktree of unmodified Blender for the stock reference. Its `lib\windows_x64` must exist already; a directory junction to this checkout's works. |
 
