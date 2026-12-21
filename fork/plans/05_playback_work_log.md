@@ -1672,3 +1672,39 @@ without such a card: each has the same CUDA release (13.4.59) and target in its 
 official's kernel for that architecture, and the same 78 kernel functions. Not run on those cards.
 The older architectures official ships (`sm_50` to `sm_70`) are built with CUDA 12.9.1, which is
 not on the build machine; they keep the official kernel.
+
+## Entry 37: version 0.1.2 packaged (2026-12-21)
+
+New since 0.1.1: `cycles_shadow_skip_unused_nodes` (entry 32) and `cycles_cuda_no_curve_kernel`
+with kernels for `sm_75`, `sm_86` and `sm_120` (entry 36). `cycles_dlss_lazy_check` (entry 35) is in
+the code but does nothing, because the release is built without DLSS (licence questions, plan 10):
+`build_unattended.bat` has a new argument `nodlss` for that.
+
+**The program is called `FLOW Engine.exe`** in the release, the launcher `FLOW Engine Launcher.exe`
+(asked for by the developer: `blender.exe` was confusing). Commit `f0e0b226806`: the places in the
+code that look for their own file name (taskbar pinning, file association, console window, launcher,
+restart from the crash dialog, system info script) accept both names; build folders keep Blender's.
+`fork/scripts/package_release.py` renames, packages, zips and checks. Started in the background
+through both programs, and the system info script: OK. Not tried: taskbar pinning, file association.
+
+Clang build of `f0e0b226806`, `_cycles.with_dlss` False. The file list is 0.1.1's plus the three
+kernels, with the two renamed programs. `FLOW-Engine-0.1.2-windows-x64.zip`, 389.6 MB.
+
+Checks on the unpacked zip, CPU: `run_checks.sh` against the stock Clang build all OK. Cycles CPU
+image of `test_shadow_skip.py`, 64 samples: 0 of 614,400 values differ from the official 5.3.1
+download.
+
+GPU, 0.1.2 against the 0.1.1 release (made with the zip of the same day before the rename; Cycles
+code and kernels are the same). Hair card scene of entry 36, CUDA, 512 samples, order new, old, old,
+new:
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| 0.1.1, sampling | 62.26 s | 57.72 s |
+| 0.1.2, sampling | 47.96 s | 47.63 s |
+
+0.1.2 is faster in both runs, but the 0.1.1 times are 4.5 s apart and slower than on earlier days
+(53 to 55 s), so no percentage is taken from them; entry 36 has the reliable figure (-14%). Mean
+image difference 0.1.1 against 0.1.2: 1.2e-6 and 1.0e-6; two runs of the same version: 0.7e-6
+(0.1.1) and 1.4e-6 (0.1.2). `test_gpu_render.py` scene, 0.1.1 against 0.1.2: mean 1e-8 on OptiX and
+on CUDA. `test_no_curve_kernel.py`: OK. The scene file is unchanged.

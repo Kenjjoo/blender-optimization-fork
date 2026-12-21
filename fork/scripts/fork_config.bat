@@ -29,7 +29,7 @@ rem Not part of Blender's library download: from https://github.com/NVIDIA/DLSS,
 rem only these files of its include folder: nvsdk_ngx.h, nvsdk_ngx_defs.h,
 rem nvsdk_ngx_defs_dlssd.h, nvsdk_ngx_params.h, nvsdk_ngx_loader.h, nvsdk_ngx_standalone_cuda.h,
 rem nvsdk_ngx_standalone_common.h. NVIDIA's license applies; never add them to the repository.
-rem Without them the build has no DLSS, as releases up to 0.1.1. See fork\plans\10_dlss_and_startup.md.
+rem Without them, or with the nodlss argument (releases), the build has no DLSS. See fork\plans\10_dlss_and_startup.md.
 if exist "%ROOT%\sdk\dlss-sdk-310.9.16\include\nvsdk_ngx.h" set "DLSS_SDK_ROOT=%ROOT%\sdk\dlss-sdk-310.9.16"
 
 rem Cycles CUDA kernels the fork compiles itself (fork\scripts\compile_cuda_kernel.bat), added

@@ -5,7 +5,7 @@ FLOW Engine
 faster without changing what it produces. So far: viewport playback of heavy character scenes
 and particle hair. Now: rendering in Cycles.
 
-**[Download FLOW Engine 0.1.1](https://github.com/Kenjjoo/blender-optimization-fork/releases/latest)** (Windows 64-bit, based on official Blender 5.3.1) · [How to try it](../fork/TESTING.md) · [All documents](../fork/INDEX.md)
+**[Download FLOW Engine 0.1.2](https://github.com/Kenjjoo/blender-optimization-fork/releases/latest)** (Windows 64-bit, based on official Blender 5.3.1) · [How to try it](../fork/TESTING.md) · [All documents](../fork/INDEX.md)
 
 Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
 
@@ -13,7 +13,7 @@ Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
 > **Early stage.** Windows only so far, measured on one machine and a few production scenes.
 > Cycles renders on the GPU from version 0.1.0 on (NVIDIA OptiX and CUDA tested; AMD HIP
 > included, not tested); test builds 1 and 2 rendered on the CPU only. Intel GPU rendering is
-> not included. Releases up to 0.1.1 also lack NVIDIA's DLSS viewport denoiser: it is built
+> not included. The releases also lack NVIDIA's DLSS viewport denoiser: it is built
 > and tested, but stays out of releases until NVIDIA's licence terms are checked. From 0.1.1 on
 > it is built with Clang, like the official download, and Cycles CPU renders of the test scene
 > match official Blender 5.3.1 exactly.
@@ -22,7 +22,7 @@ Created by [Kenjjoo](https://github.com/Kenjjoo) (@KenjjooNSFW).
 Results
 -------
 
-Version 0.1.1, built with Clang, measured on 2026-12-08 ([work log entry 27](../fork/plans/05_playback_work_log.md#entry-27-version-011-built-with-clang)).
+Measured with version 0.1.1 on 2026-12-08; playback and posing are unchanged in 0.1.2 ([work log entry 27](../fork/plans/05_playback_work_log.md#entry-27-version-011-built-with-clang)).
 
 **Production scene**: two characters, 40,518 drivers, 17,468 shape keys, 2.9 million vertices.
 Viewport playback in a window, the file's own layout and add-ons, mean of two 30 s runs. The
@@ -103,12 +103,17 @@ Viewport playback of that character after the Subdivision changes, before the la
 | **Driver bookkeeping** only touches the drivers that need it | 1.67 ms | 0.66 ms |
 | **Autosave** waits until playback stops | pause during playback | no pause |
 
-**Not in a release yet** (built and tested after 0.1.1, entries 32, 35 and 36):
+**Cycles rendering, new in 0.1.2** (entries 32 and 36):
 
 | Change | Before | After |
 |---|---|---|
 | **Cycles shadow rays** skip shader nodes that cannot change transparency. One hair-card scene, CUDA, 512 samples, sampling time, mean of three runs | 54.9 s | 53.2 s |
 | **Hair cards on CUDA:** scenes without curve hair render with a GPU kernel built without the curve code, which leaves room for more rays at once. Same hair-card scene, 512 samples, sampling time, mean of three runs; same image within the GPU's run-to-run spread. Kernels for RTX 20 to 50 cards, measured on an RTX 50 | 53.6 s | 46.2 s |
+
+**Not in a release yet**, comes with the DLSS denoiser (entry 35):
+
+| Change | Before | After |
+|---|---|---|
 | **DLSS support check** waits until DLSS is used, instead of costing about a second at every start. Start to first drawn 3D view in a window, the developer's preferences and add-ons, NVIDIA RTX 5070 Ti, mean of three runs; "Before" is the same build with this change off (official 5.3.1: 4.17 s) | 4.34 s | 3.10 s |
 
 Every change is tested against official Blender built the same way and can be switched off.
@@ -122,7 +127,7 @@ What it does not change
 - **Results stay the same.** Changes must give bit-for-bit the output of official Blender.
   Two known exceptions, which scripts are not supposed to rely on, are described in the
   [list of switches](../fork/README.md#switches) (`eval_mesh_share_idprops`, and
-  `cycles_dlss_lazy_check`, not in a release yet).
+  `cycles_dlss_lazy_check`, which only matters in a build with DLSS).
 
 Switching changes off
 ---------------------

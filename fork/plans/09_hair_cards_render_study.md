@@ -2,7 +2,7 @@
 
 Status on 2026-12-09: measured (work log entry 29), code read, one change (H1) built and
 measured: identical image, about 3% faster on the test scene (see the end; work log entry 32).
-H1 is commit `edc6ab1f207`, switch `cycles_shadow_skip_unused_nodes`, **not in a release yet**.
+H1 is commit `edc6ab1f207`, switch `cycles_shadow_skip_unused_nodes`, in releases since 0.1.2.
 On 2026-12-10 a kernel compiled for this scene alone (a stock Cycles switch) rendered it 25%
 faster; the gain is the curve traversal being compiled out (work log entries 33, 34). Next: the
 fork compiling its own CUDA kernels, then H7 (a kernel variant without the curve traversal,

@@ -3,9 +3,8 @@
 Which document answers what: [INDEX.md](INDEX.md). Measured results: the
 [front page](../.github/README.md). Building: [SETUP_GUIDE.md](SETUP_GUIDE.md).
 
-**Status (2026-12-18):** 13 changes are in the latest release, 0.1.1. Three more
-(`cycles_shadow_skip_unused_nodes`, `cycles_dlss_lazy_check`, `cycles_cuda_no_curve_kernel`) are
-built and tested but not in a release yet. The `perf`
+**Status (2026-12-21):** 16 changes are in the latest release, 0.1.2. One of them,
+`cycles_dlss_lazy_check`, does nothing there, because releases are built without DLSS. The `perf`
 branch is official Blender 5.3.1 plus those changes, this `fork/` folder, `.lfsconfig`,
 `CLAUDE.md` and the GitHub front page.
 
@@ -64,9 +63,9 @@ preferences, not visible to Python.
 | 11 | `subdiv_reuse_structure` | Subdivision Surface on the CPU keeps its previous result; when only vertex positions changed, everything else is reused and only positions are computed. | `test_subdiv_reuse.py` | 18 |
 | 12 | `particle_keep_tessfaces` | A hair system keeps the converted face data of its emitter between updates while the emitter's structure is unchanged. | `test_particle_keep_tessfaces.py` | 20 |
 | 13 | `python_unchanged_write_no_redraw` | During playback, a script that writes a value a property already has no longer makes the editors redraw. Update functions, message bus and dependency graph updates still run. | `test_python_unchanged_write.py` | 21 |
-| 14 | `cycles_shadow_skip_unused_nodes` | **Not in a release yet** (after 0.1.1). Cycles: shadow rays skip the shader nodes that cannot change how much light a surface lets through. Identical image. Read by Cycles itself (`intern/cycles/scene/svm.cpp`). | `test_shadow_skip.py` | 32 |
-| 15 | `cycles_dlss_lazy_check` | **Not in a release yet**; only does something in a build with DLSS (see [SETUP_GUIDE.md](SETUP_GUIDE.md)). Cycles: the device search no longer asks the NVIDIA driver whether DLSS is supported, which takes about a second at startup; that is asked the first time DLSS is shown or used. **One known difference from stock:** item 9 of a device from `_cycles.available_devices` (DLSS support) is `False` until DLSS was asked for that device; the Cycles add-on asks with `_cycles.device_supports_dlss` instead. Read by Cycles itself (`intern/cycles/util/fork_options.h`). | `test_dlss_lazy_check.py` | 35 |
-| 16 | `cycles_cuda_no_curve_kernel` | **Not in a release yet**; only does something when the build ships the fork's own kernel for the card (`fork_kernels`, see [SETUP_GUIDE.md](SETUP_GUIDE.md); compiled for `sm_75`, `sm_86` and `sm_120`, so RTX 20 to 50 and GTX 16 cards; measured on RTX 50 only; older cards keep the official kernel). Cycles with CUDA: while the scene has no curves, the kernels run from a second kernel compiled without the curve traversal, which needs fewer registers (153 → 125 and 112). The image is the same within the run-to-run spread of GPU renders. Not used with OptiX. Read by Cycles itself (`intern/cycles/util/fork_options.h`). | `test_no_curve_kernel.py` | 36 |
+| 14 | `cycles_shadow_skip_unused_nodes` | Since 0.1.2. Cycles: shadow rays skip the shader nodes that cannot change how much light a surface lets through. Identical image. Read by Cycles itself (`intern/cycles/scene/svm.cpp`). | `test_shadow_skip.py` | 32 |
+| 15 | `cycles_dlss_lazy_check` | Only does something in a build with DLSS, which releases are not (see [SETUP_GUIDE.md](SETUP_GUIDE.md)). Cycles: the device search no longer asks the NVIDIA driver whether DLSS is supported, which takes about a second at startup; that is asked the first time DLSS is shown or used. **One known difference from stock:** item 9 of a device from `_cycles.available_devices` (DLSS support) is `False` until DLSS was asked for that device; the Cycles add-on asks with `_cycles.device_supports_dlss` instead. Read by Cycles itself (`intern/cycles/util/fork_options.h`). | `test_dlss_lazy_check.py` | 35 |
+| 16 | `cycles_cuda_no_curve_kernel` | Since 0.1.2; only does something when the build ships the fork's own kernel for the card (`fork_kernels`, see [SETUP_GUIDE.md](SETUP_GUIDE.md); compiled for `sm_75`, `sm_86` and `sm_120`, so RTX 20 to 50 and GTX 16 cards; measured on RTX 50 only; older cards keep the official kernel). Cycles with CUDA: while the scene has no curves, the kernels run from a second kernel compiled without the curve traversal, which needs fewer registers (153 → 125 and 112). The image is the same within the run-to-run spread of GPU renders. Not used with OptiX. Read by Cycles itself (`intern/cycles/util/fork_options.h`). | `test_no_curve_kernel.py` | 36 |
 
 What each change gains is on the [front page](../.github/README.md); how it was measured is in
 the work log entry.
@@ -101,7 +100,7 @@ None of these changes what Blender computes.
 From quickest to most thorough:
 
 1. **Switch a change off without rebuilding**: `BLENDER_FORK_DISABLE` (above).
-   Example: `set BLENDER_FORK_DISABLE=all` then start `blender.exe` from the same prompt.
+   Example: `set BLENDER_FORK_DISABLE=all` then start `"FLOW Engine.exe"` (in a build folder `blender.exe`) from the same prompt.
 2. **Run the stock build.** Unmodified Blender 5.3.1 built with Clang, like the fork, is kept
    in `..\build_stock_5.3.1_clang\bin\Release\blender.exe` (the reference for the checks since
    0.1.1); an older build with Microsoft's compiler is in `..\builds\stock_5.3.1_d76c863\blender.exe`.
@@ -130,7 +129,7 @@ See [SETUP_GUIDE.md](SETUP_GUIDE.md).
 |---|---|
 | `fork-stock-baseline` | Last commit with no Blender code changes |
 | `test-1`, `test-2` | Test builds 1 and 2 (Cycles rendered on the CPU only) |
-| `0.1.0`, `0.1.1` | Releases. 0.1.1 is the first built with Clang |
+| `0.1.0`, `0.1.1`, `0.1.2` | Releases. 0.1.1 is the first built with Clang, 0.1.2 the first with changes to Cycles |
 
 Getting new official 5.3.x commits: run `scripts\05_sync_upstream.bat` (fast-forwards
 `blender-v5.3-release`, then merges it into `perf`). After a merge, the official release of the

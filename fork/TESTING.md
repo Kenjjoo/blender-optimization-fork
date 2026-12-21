@@ -9,12 +9,12 @@ it yourself (with Clang, as the releases are), see [SETUP_GUIDE.md](SETUP_GUIDE.
 
 ## Before you start
 
-- **Use the latest version (0.1.1).** Test builds 1 and 2 rendered Cycles on the CPU only,
+- **Use the latest version (0.1.2).** Test builds 1 and 2 rendered Cycles on the CPU only,
   whatever device was selected, and had four problems that are fixed since.
 - **Cycles GPU rendering:** NVIDIA cards with OptiX or CUDA, AMD cards with HIP (without
   hardware ray tracing). OptiX and CUDA are tested; HIP is included (the official kernels) but
   has not been tried on an AMD card. Intel GPU rendering is not included; use official Blender
-  for that. The NVIDIA DLSS viewport denoiser is not included either (up to 0.1.1); final
+  for that. The NVIDIA DLSS viewport denoiser is not included either; final
   renders never use it.
 - **Comparing with the official download:** from 0.1.1 on this fork is built with the same
   compiler as official Blender (Clang), so Cycles CPU renders match official ones exactly on
@@ -27,14 +27,18 @@ it yourself (with Clang, as the releases are), see [SETUP_GUIDE.md](SETUP_GUIDE.
   but it is a test build.
 - **It shares settings and add-ons with Blender 5.3.** If you have official Blender 5.3
   installed, this build uses the same preferences, add-ons and extensions. To keep it fully
-  separate, create an empty folder named `portable` next to `blender.exe` before the first
+  separate, create an empty folder named `portable` next to `FLOW Engine.exe` before the first
   start; it then keeps its own settings there and starts with factory defaults.
 
 ## Install and run
 
 1. Download the zip from the [Releases page](https://github.com/Kenjjoo/blender-optimization-fork/releases).
 2. Unzip it anywhere. Nothing is installed and nothing outside the folder is changed.
-3. Start `blender.exe`.
+3. Start `FLOW Engine.exe` (up to 0.1.1: `blender.exe`). `FLOW Engine Launcher.exe` starts the same
+   program without the text window that flashes up at the start.
+
+If another program can only find Blender by the name `blender.exe`, make a copy of
+`FLOW Engine.exe` in the same folder with that name.
 
 To remove it, delete the folder.
 
@@ -46,7 +50,7 @@ build's folder:
 
 ```
 set BLENDER_FORK_DISABLE=all
-blender.exe
+"FLOW Engine.exe"
 ```
 
 `all` gives stock Blender 5.3.1 behaviour. To switch off single changes, list their names
@@ -75,7 +79,7 @@ and writes a text report. It changes nothing and saves nothing.
 3. The report is saved in your home folder as `blender_perf_report_<version>.txt`.
 
 Quicker way to get the two FLOW Engine reports: put [tools/compare_fork_on_off.bat](tools/compare_fork_on_off.bat)
-and `performance_report.py` next to `blender.exe` and drag your `.blend` file onto the batch
+and `performance_report.py` next to `FLOW Engine.exe` and drag your `.blend` file onto the batch
 file. Blender opens twice, plays the file with the changes on and then off, and closes by
 itself; both reports end up in your home folder.
 
@@ -97,5 +101,9 @@ The gains depend on the scene. The changes so far help most with:
 - particle hair on a mesh with a Subdivision Surface modifier that runs on the CPU,
 - add-ons that re-apply their settings on every frame during playback.
 
-Scenes without these will play back like official Blender. Rendering is not changed in 0.1.1
-(a first Cycles change is in development, see the [roadmap](ROADMAP.md)).
+Scenes without these will play back like official Blender.
+
+Rendering, from 0.1.2 on: Cycles with CUDA is faster in scenes without curve hair (one hair-card
+scene: 14%; others not measured). It was tested on an RTX 50 card only. With an RTX 20, 30, 40 or
+GTX 16 card, please report whether a CUDA render works, and how long it takes with and without
+`BLENDER_FORK_DISABLE=cycles_cuda_no_curve_kernel`.

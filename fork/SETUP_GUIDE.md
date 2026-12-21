@@ -77,6 +77,18 @@ The scripts are in `fork\scripts`. Run them from a Command Prompt.
 `03_build.bat` is the older interactive build with Microsoft's compiler. It does not copy the
 GPU kernels, so its build renders Cycles on the CPU only. It is not used for releases.
 
+### Packaging a release
+
+```
+fork\scripts\build_unattended.bat clang nodlss builddir <build folder>
+python fork\scripts\package_release.py <build folder>\bin\Release <release folder> <version>
+```
+
+`package_release.py` leaves out build by-products, names the programs `FLOW Engine.exe` and
+`FLOW Engine Launcher.exe` (in a build folder they keep Blender's names; the code knows both),
+adds the readme from `release_readme.txt`, zips, checks and unpacks a copy for the tests. Push
+before building: Blender shows the last pushed commit as its build number.
+
 ## 5. The stock reference
 
 The checks compare the fork with unmodified Blender built the same way. The current reference
