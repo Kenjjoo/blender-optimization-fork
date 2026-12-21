@@ -1708,3 +1708,17 @@ new:
 image difference 0.1.1 against 0.1.2: 1.2e-6 and 1.0e-6; two runs of the same version: 0.7e-6
 (0.1.1) and 1.4e-6 (0.1.2). `test_gpu_render.py` scene, 0.1.1 against 0.1.2: mean 1e-8 on OptiX and
 on CUDA. `test_no_curve_kernel.py`: OK. The scene file is unchanged.
+
+**Does the program name matter to the graphics driver?** Graphics drivers can keep settings per program
+name, so the packaged 0.1.2 was compared with a copy of itself named `blender.exe`. Production scene in a
+window on the invisible desktop, 12 s warm-up, 15 s play, order new, old, old, new; hair card scene
+on CUDA, one run each:
+
+| | `FLOW Engine.exe` | `blender.exe` |
+|---|---|---|
+| Evaluate, median | 19.4, 19.4 ms | 19.7, 19.4 ms |
+| Draw, median | 12.2, 9.0 ms | 9.5, 9.3 ms |
+| Frame rate | 24.0, 24.0 fps | 24.0, 24.1 fps |
+| Hair card scene, sampling | 48.58 s | 48.61 s |
+
+No effect found: the 12.2 ms was the first run of the four and did not come back. No frames skipped.
