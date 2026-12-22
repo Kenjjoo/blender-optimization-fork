@@ -28,7 +28,7 @@ Updated 2026-12-09.
 | Particle hair | Systems in a row share the face conversion (small gain) | `particle_share_tessfaces` | 17 |
 | Particle hair | Subdivision on the CPU keeps its unchanged structure between updates | `subdiv_reuse_structure` | 18 |
 | Particle hair | The face conversion is kept between updates (small gain) | `particle_keep_tessfaces` | 20 |
-| Cycles | Shadow rays skip shader nodes that cannot change transparency: identical image, about 3% on one hair-card scene with CUDA (0.1.2) | `cycles_shadow_skip_unused_nodes` | 32 |
+| Cycles | Shadow rays skip shader nodes that cannot change transparency: identical image with the texture cache off, slightly different noise with it on (entry 38), about 3% on one hair-card scene with CUDA (0.1.2) | `cycles_shadow_skip_unused_nodes` | 32 |
 | Cycles | DLSS viewport denoiser, as in official, without official's 1.15 s check at startup: asked when DLSS is first used. Start to first drawn view 4.34 → 3.10 s (official 4.17 s); the DLSS viewport matches official's. **Built and tested, not for public releases until the licence questions are answered** ([plans/10](plans/10_dlss_and_startup.md)) | `cycles_dlss_lazy_check` | 35 |
 | Cycles | **Hair cards, H7:** CUDA renders of scenes without curves use a kernel compiled without the curve traversal: hair-card scene 53.6 → 46.2 s sampling (−14%), same image within the GPU run-to-run spread. kernels for RTX 20 to 50, measured on RTX 50 (0.1.2) | `cycles_cuda_no_curve_kernel` | 36 |
 | Build | Cycles on the GPU: official precompiled kernels and OptiX headers (0.1.0) | – | 25 |

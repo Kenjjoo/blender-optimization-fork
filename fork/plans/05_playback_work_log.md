@@ -1722,3 +1722,56 @@ on CUDA, one run each:
 | Hair card scene, sampling | 48.58 s | 48.61 s |
 
 No effect found: the 12.2 ms was the first run of the four and did not come back. No frames skipped.
+
+## Entry 38: 0.1.2 against official 5.3.1 on an animation scene, and what H1 does with the texture cache (2026-12-22)
+
+A finished character animation of the user's (283 rendered objects, hair curves and particle hair,
+1280 x 1280, 215 samples, motion blur, OpenImageDenoise, persistent data, texture cache on). Rendered
+in the background on the RTX 5070 Ti with the file's settings and the OptiX device set in the
+preferences: five consecutive frames, then the first again. 0.1.2 is the release zip, official is the
+downloaded 5.3.1. The file was locked against writing and is unchanged. Images were compared by
+script only.
+
+| | 0.1.2 | Official 5.3.1 |
+|---|---|---|
+| Frames 2 to 5, average (render and write) | 32.1 s | 32.2 s |
+| First frame after start, repeated run | 40.8 s | 41.2 s |
+| Highest GPU memory in use, whole system | 10,694 MiB | 10,705 MiB |
+
+**No speed difference on this scene.** Expected: `cycles_cuda_no_curve_kernel` needs CUDA and a scene
+without curves. GPU memory did not grow over the frames. The very first run (0.1.2) took 112 s for its
+first frame: OptiX prepared its kernels for 65 s, once. The OptiX kernel files of both versions are the
+same, and every later run in either version took 0.02 s for it. That run also wrote 125 texture cache
+files to the cache folder set in the preferences, as any render with "Auto Generate" does.
+
+**Images.** No pixel differs by more than 8/255. Pixels that differ by more than 1/255, first frame:
+
+| Pairs | Share of pixels |
+|---|---|
+| Same version, or official against 0.1.2 with `BLENDER_FORK_DISABLE=all` | 0.03 to 0.05% |
+| 0.1.2 with its switches on against any of the others | 0.09 to 0.10% |
+
+So a switch had an effect. CPU renders of one frame (256 x 256, 8 samples, no denoising), values that
+differ out of 262,144:
+
+| Pair | Texture cache on | Texture cache off |
+|---|---|---|
+| Official twice, 8 threads | 47% | 8% |
+| Official twice, 1 thread | 0 | not run |
+| 0.1.2, all switches off against only `cycles_shadow_skip_unused_nodes` off, 1 thread | 0 | not run |
+| 0.1.2, that switch on against off, 1 thread | 24% | **0** |
+
+- The switch is `cycles_shadow_skip_unused_nodes` (H1). It computes the right transparency: without the
+  texture cache the image is bit-identical.
+- With the cache on, the image depends on which texture tiles are loaded when. Official varies
+  between its own runs for that reason too. H1 looks up fewer textures, so the tiles load differently. Why a
+  missing tile changes a value at all is Cycles' behaviour and was not traced in the source.
+- Direction: on the GPU, H1 on minus official is -2e-7 in mean brightness, two official runs differ by
+  2e-6. On the CPU probe H1 on is 0.03% brighter on average (0.39335 against 0.39322); the same render
+  without the texture cache is at 0.3954, so the cache itself matters far more.
+- Evaluated meshes (positions, normals, matrices of 162 mesh objects) are identical with the switches on
+  and off.
+
+The earlier check of H1 (entry 32) did not cover the texture cache. "Identical image" in the README and
+the roadmap is corrected. To exclude the effect: `BLENDER_FORK_DISABLE=cycles_shadow_skip_unused_nodes`,
+or switch the texture cache off.
